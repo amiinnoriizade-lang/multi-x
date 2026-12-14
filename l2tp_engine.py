@@ -176,6 +176,11 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
             raise L2TPError("Account not found")
         if bool(row["enabled"]) == bool(enabled):
             return {"changed": False, "password": None}
+        if enabled:
+            if row["expires_at"] is not None and row["expires_at"] <= now:
+                raise L2TPError("Account has expired; renew it before enabling")
+            if row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]:
+                raise L2TPError("Account quota is exhausted; renew its quota before enabling")
         password = None
         if enabled:
             password = make_password()
