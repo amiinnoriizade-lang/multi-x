@@ -177,7 +177,7 @@ def check_login_limit(identity: str):
     now = int(time.time())
     with db() as conn:
         count = conn.execute(
-            "SELECT COUNT(*) AS n FROM login_attempts WHERE identity=? AND attempted_at>?",
+            "SELECT COUNT(*) AS n FROM login_attempts WHERE identity=? AND attempted_at>? AND succeeded=0",
             (identity, now - 900)
         ).fetchone()["n"]
     if count >= 10:
