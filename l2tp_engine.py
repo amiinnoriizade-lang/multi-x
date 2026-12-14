@@ -242,7 +242,7 @@ def online_accounts(online_dir):
             continue
     return result
 
-def disconnect_user(online_dir, username, pid_dir="/run"):
+def disconnect_user(online_dir, username, pid_dir="/run", proc_dir="/proc"):
     """Terminate only PPPD processes mapped to this username by MULTI-X online hook data."""
     import signal
     stopped = []
@@ -348,7 +348,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
         raise
 
 
-def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/class/net", pid_dir="/run", now=None):
+def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/class/net", pid_dir="/run", proc_dir="/proc", now=None):
     now = int(time.time()) if now is None else int(now)
     updates = 0
     with connect(db_path) as c:
@@ -388,7 +388,7 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
         exhausted = bool(account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"])
         if expired or exhausted:
             set_enabled(db_path, chap_path, secret, account["username"], False)
-            disconnect_user(online_dir, account["username"], pid_dir=pid_dir)
+            disconnect_user(online_dir, account["username"], pid_dir=pid_dir, proc_dir=proc_dir)
             disabled.append(account["username"])
     return {"counter_updates": updates, "disabled_accounts": disabled}
 
