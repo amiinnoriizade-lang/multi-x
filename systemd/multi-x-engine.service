@@ -14,7 +14,7 @@ Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
 Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 Environment=MULTIX_ONLINE_DIR=/run/l2tp-online
 Environment=MULTIX_ENGINE_SOCKET=/run/multi-x/engine.sock
-RuntimeDirectory=multi-x l2tp-online
+RuntimeDirectory=multi-x
 RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
 ExecStart=/opt/multi-x/.venv/bin/python /opt/multi-x/privileged_engine.py
