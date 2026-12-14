@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+INSTALLER="$ROOT/install.sh"
+
+grep -Fq 'check_firewall_is_clean' "$INSTALLER"
+grep -Fq 'iptables-save' "$INSTALLER"
+grep -Fq 'nft list ruleset' "$INSTALLER"
+grep -Fq 'firewalld nftables' "$INSTALLER"
+grep -Fq 'getent ahostsv6 "$DOMAIN"' "$INSTALLER"
+grep -Fq 'Remove the AAAA record' "$INSTALLER"
+
+# Credentials are printed to the interactive terminal only, never to the tee log.
+terminal_line="$(grep -nF 'exec >/dev/tty 2>&1' "$INSTALLER" | cut -d: -f1)"
+password_line="$(grep -nF 'echo "Admin password:' "$INSTALLER" | cut -d: -f1)"
+[[ -n "$terminal_line" && -n "$password_line" && "$terminal_line" -lt "$password_line" ]]
+
+bash -n "$INSTALLER"
+echo "Installer preflight and credential-output checks passed"
