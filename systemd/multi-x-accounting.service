@@ -1,0 +1,26 @@
+[Unit]
+Description=MULTI-X PPP traffic accounting and quota enforcement
+After=network-online.target xl2tpd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/multi-x/multi-x.env
+Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
+Environment=MULTIX_ONLINE_DIR=/run/l2tp-online
+ExecStart=/usr/bin/python3 /opt/multi-x/accounting.py poll
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/l2tp-online /run
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
