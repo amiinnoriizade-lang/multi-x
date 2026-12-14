@@ -5,7 +5,7 @@ from pathlib import Path
 from sales_engine import (
     SalesError, approve_manual, attach_receipt, create_order, create_plan,
     init_schema, list_orders, mark_fulfilled, mark_gateway_paid, reject_manual,
-    upsert_customer,
+    upsert_customer, claim_fulfillment, release_fulfillment,
 )
 
 
@@ -45,6 +45,27 @@ class SalesEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "paid")
         duplicate = mark_gateway_paid(self.db, order["id"], "provider", "event-1", True)
         self.assertTrue(duplicate["duplicate_event"])
+
+    def test_fulfillment_claim_is_exclusive_until_released(self):
+        order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        attach_receipt(self.db, order["id"], "/private/receipt.png", "c" * 64)
+        claim = claim_fulfillment(self.db, order["id"])
+        self.assertEqual(claim["status"], "review")
+        with self.assertRaises(SalesError):
+            claim_fulfillment(self.db, order["id"])
+        release_fulfillment(self.db, order["id"])
+        retry = claim_fulfillment(self.db, order["id"])
+        self.assertEqual(retry["id"], order["id"])
+        self.assertEqual(retry["status"], "paid")
+
+    def test_stale_fulfillment_claim_can_be_recovered(self):
+        order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        with __import__("sales_engine").connect(self.db) as conn:
+            conn.execute("UPDATE orders SET status='fulfilling',fulfillment_started_at=? WHERE id=?",
+                         (1, order["id"]))
+        recovered = claim_fulfillment(self.db, order["id"], stale_after=300)
+        self.assertEqual(recovered["id"], order["id"])
+        self.assertEqual(recovered["status"], "fulfilling")
 
     def test_event_cannot_be_reused_for_another_order(self):
         first = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
