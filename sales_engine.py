@@ -1,0 +1,203 @@
+import sqlite3
+import time
+from pathlib import Path
+
+
+class SalesError(Exception):
+    pass
+
+
+def connect(db_path):
+    c = sqlite3.connect(db_path, timeout=15)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    c.execute("PRAGMA busy_timeout=15000")
+    return c
+
+
+def init_schema(db_path):
+    with connect(db_path) as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS customers(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            telegram_id TEXT UNIQUE,
+            telegram_username TEXT,
+            display_name TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS plans(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            duration_days INTEGER NOT NULL CHECK(duration_days BETWEEN 1 AND 3650),
+            quota_bytes INTEGER,
+            price_minor INTEGER NOT NULL CHECK(price_minor >= 0),
+            currency TEXT NOT NULL DEFAULT 'IRR',
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at INTEGER NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS orders(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_id INTEGER NOT NULL REFERENCES customers(id),
+            plan_id INTEGER NOT NULL REFERENCES plans(id),
+            status TEXT NOT NULL DEFAULT 'pending',
+            payment_method TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL,
+            currency TEXT NOT NULL,
+            gateway_payment_id TEXT,
+            vpn_username TEXT,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS payment_receipts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL REFERENCES orders(id),
+            stored_path TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            submitted_at INTEGER NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS payment_events(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            order_id INTEGER NOT NULL REFERENCES orders(id),
+            received_at INTEGER NOT NULL,
+            UNIQUE(provider,event_id)
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS order_fulfillments(
+            order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+            vpn_username TEXT NOT NULL UNIQUE,
+            fulfilled_at INTEGER NOT NULL
+        )""")
+
+
+def create_plan(db_path, name, duration_days, quota_bytes, price_minor, currency="IRR"):
+    name = (name or "").strip()
+    if not name or len(name) > 80:
+        raise SalesError("Plan name is required and must be at most 80 characters")
+    if not 1 <= int(duration_days) <= 3650:
+        raise SalesError("Duration must be between 1 and 3650 days")
+    if quota_bytes is not None and int(quota_bytes) <= 0:
+        raise SalesError("Quota must be positive or unlimited")
+    if int(price_minor) < 0:
+        raise SalesError("Price cannot be negative")
+    currency = (currency or "IRR").upper()
+    if len(currency) != 3 or not currency.isalpha():
+        raise SalesError("Currency must be a 3-letter code")
+    now = int(time.time())
+    with connect(db_path) as c:
+        cur = c.execute("""INSERT INTO plans(name,duration_days,quota_bytes,price_minor,currency,created_at)
+            VALUES(?,?,?,?,?,?)""",
+            (name, int(duration_days), quota_bytes, int(price_minor), currency, now))
+        return dict(c.execute("SELECT * FROM plans WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+def list_plans(db_path, active_only=False):
+    with connect(db_path) as c:
+        sql = "SELECT * FROM plans" + (" WHERE active=1" if active_only else "") + " ORDER BY id DESC"
+        return [dict(r) for r in c.execute(sql)]
+
+
+def upsert_customer(db_path, telegram_id=None, telegram_username=None, display_name=""):
+    now = int(time.time())
+    with connect(db_path) as c:
+        if telegram_id is not None:
+            c.execute("""INSERT INTO customers(telegram_id,telegram_username,display_name,created_at)
+                VALUES(?,?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET
+                telegram_username=excluded.telegram_username,display_name=excluded.display_name""",
+                (str(telegram_id), telegram_username, (display_name or "")[:120], now))
+            row = c.execute("SELECT * FROM customers WHERE telegram_id=?", (str(telegram_id),)).fetchone()
+        else:
+            cur = c.execute("INSERT INTO customers(display_name,created_at) VALUES(?,?)",
+                            ((display_name or "")[:120], now))
+            row = c.execute("SELECT * FROM customers WHERE id=?", (cur.lastrowid,)).fetchone()
+        return dict(row)
+
+
+def create_order(db_path, customer_id, plan_id, payment_method):
+    if payment_method not in {"card_transfer", "gateway"}:
+        raise SalesError("Unsupported payment method")
+    now = int(time.time())
+    with connect(db_path) as c:
+        plan = c.execute("SELECT * FROM plans WHERE id=? AND active=1", (plan_id,)).fetchone()
+        customer = c.execute("SELECT id FROM customers WHERE id=?", (customer_id,)).fetchone()
+        if not plan or not customer:
+            raise SalesError("Customer or active plan not found")
+        cur = c.execute("""INSERT INTO orders(customer_id,plan_id,status,payment_method,amount_minor,
+            currency,created_at,updated_at) VALUES(?,?,'pending',?,?,?,?,?)""",
+            (customer_id, plan_id, payment_method, plan["price_minor"], plan["currency"], now, now))
+        return dict(c.execute("SELECT * FROM orders WHERE id=?", (cur.lastrowid,)).fetchone())
+
+
+def attach_receipt(db_path, order_id, stored_path, sha256):
+    with connect(db_path) as c:
+        order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or order["status"] != "pending" or order["payment_method"] != "card_transfer":
+            raise SalesError("Order is not awaiting a card-transfer receipt")
+        c.execute("INSERT INTO payment_receipts(order_id,stored_path,sha256,submitted_at) VALUES(?,?,?,?)",
+                  (order_id, stored_path, sha256, int(time.time())))
+        c.execute("UPDATE orders SET status='review',updated_at=? WHERE id=?", (int(time.time()), order_id))
+    return {"order_id": order_id, "status": "review"}
+
+
+def list_orders(db_path, limit=100):
+    with connect(db_path) as c:
+        rows = c.execute("""SELECT o.*,cu.display_name,cu.telegram_id,p.name AS plan_name,
+            r.sha256 AS receipt_sha256 FROM orders o
+            JOIN customers cu ON cu.id=o.customer_id JOIN plans p ON p.id=o.plan_id
+            LEFT JOIN payment_receipts r ON r.id=(SELECT MAX(id) FROM payment_receipts WHERE order_id=o.id)
+            ORDER BY o.id DESC LIMIT ?""", (max(1, min(int(limit), 500)),)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def approve_manual(db_path, order_id):
+    with connect(db_path) as c:
+        order = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes,cu.telegram_id
+            FROM orders o JOIN plans p ON p.id=o.plan_id
+            JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
+        if not order or order["payment_method"] != "card_transfer" or order["status"] != "review":
+            raise SalesError("Order is not awaiting manual approval")
+        if not c.execute("SELECT 1 FROM payment_receipts WHERE order_id=?", (order_id,)).fetchone():
+            raise SalesError("A receipt is required before approval")
+        c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (int(time.time()), order_id))
+        return dict(order)
+
+
+def reject_manual(db_path, order_id):
+    with connect(db_path) as c:
+        order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or order["payment_method"] != "card_transfer" or order["status"] != "review":
+            raise SalesError("Order is not awaiting manual review")
+        c.execute("UPDATE orders SET status='rejected',updated_at=? WHERE id=?", (int(time.time()), order_id))
+    return {"order_id": order_id, "status": "rejected"}
+
+
+def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
+    if not verified:
+        raise SalesError("Gateway payment has not been verified server-side")
+    with connect(db_path) as c:
+        order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or order["payment_method"] != "gateway" or order["status"] != "pending":
+            raise SalesError("Order is not awaiting gateway payment")
+        try:
+            c.execute("INSERT INTO payment_events(provider,event_id,order_id,received_at) VALUES(?,?,?,?)",
+                      (provider, event_id, order_id, int(time.time())))
+        except sqlite3.IntegrityError:
+            existing = c.execute("SELECT order_id FROM payment_events WHERE provider=? AND event_id=?",
+                                 (provider, event_id)).fetchone()
+            if existing and existing["order_id"] == order_id:
+                return {"order_id": order_id, "status": "paid", "duplicate_event": True}
+            raise SalesError("Payment event was already used for another order")
+        c.execute("UPDATE orders SET status='paid',gateway_payment_id=?,updated_at=? WHERE id=?",
+                  (event_id, int(time.time()), order_id))
+    return {"order_id": order_id, "status": "paid", "duplicate_event": False}
+
+
+def mark_fulfilled(db_path, order_id, vpn_username):
+    with connect(db_path) as c:
+        order = c.execute("SELECT status FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or order["status"] != "paid":
+            raise SalesError("Only paid orders can be fulfilled")
+        c.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                  (order_id, vpn_username, int(time.time())))
+        c.execute("UPDATE orders SET status='fulfilled',vpn_username=?,updated_at=? WHERE id=?",
+                  (vpn_username, int(time.time()), order_id))
+    return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
