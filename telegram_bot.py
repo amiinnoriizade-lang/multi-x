@@ -7,7 +7,7 @@ from pathlib import Path
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 
-import fulfillment
+import privileged_client
 import l2tp_engine
 import sales_engine
 
@@ -133,7 +133,7 @@ async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_caption(caption=f"خطا: {exc}")
         return
     try:
-        result = fulfillment.fulfill_paid_order(DB, CHAP, os.environ["MULTIX_SESSION_SECRET"], order_id)
+        result = privileged_client.request("fulfill", order_id=order_id)
         with sales_engine.connect(DB) as conn:
             row = conn.execute("""SELECT cu.telegram_id FROM orders o
                 JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
