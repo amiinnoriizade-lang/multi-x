@@ -9,7 +9,7 @@ User=root
 UMask=0007
 EnvironmentFile=-/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
-Environment=MULTIX_CHAP_SECRETS=/etc/ppp
+Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 Environment=MULTIX_ONLINE_DIR=/run/l2tp-online
 ExecStart=/usr/bin/python3 /opt/multi-x/accounting.py poll
 Restart=always
@@ -18,7 +18,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/l2tp-online /run
+ReadWritePaths=/var/lib/multi-x /etc/ppp /run/l2tp-online /run
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
