@@ -78,6 +78,26 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(list_accounts(self.db), [])
         self.assertNotIn("customer_4", Path(self.chap).read_text())
 
+    def test_renew_can_change_quota_and_reset_usage(self):
+        create_account(self.db, self.chap, "x" * 40, "renew_quota", quota_bytes=5000)
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=4200 WHERE username='renew_quota'")
+        renewed = renew_account(self.db, "renew_quota", add_days=14,
+                                quota_bytes=9000, reset_usage=True)
+        self.assertEqual(renewed["quota_bytes"], 9000)
+        self.assertEqual(renewed["used_bytes"], 0)
+        row = list_accounts(self.db)[0]
+        self.assertEqual(row["quota_bytes"], 9000)
+        self.assertEqual(row["used_bytes"], 0)
+
+    def test_renew_can_make_quota_unlimited_without_reset(self):
+        create_account(self.db, self.chap, "x" * 40, "unlimited_renew", quota_bytes=5000)
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=1200 WHERE username='unlimited_renew'")
+        renewed = renew_account(self.db, "unlimited_renew", add_days=7, quota_bytes=0)
+        self.assertIsNone(renewed["quota_bytes"])
+        self.assertEqual(renewed["used_bytes"], 1200)
+
     def test_session_accounting_and_quota_enforcement(self):
         create_account(self.db, self.chap, "x" * 40, "quota_user", quota_bytes=100)
         iface = Path(self.tmp.name) / "sys" / "ppp0" / "statistics"
