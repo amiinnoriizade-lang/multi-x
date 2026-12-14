@@ -38,6 +38,17 @@ class SalesEngineTests(unittest.TestCase):
         attach_receipt(self.db, order["id"], "/private/receipt.png", "b" * 64)
         self.assertEqual(reject_manual(self.db, order["id"])["status"], "rejected")
 
+    def test_sales_summary_excludes_unapproved_receipts_from_revenue(self):
+        manual = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        attach_receipt(self.db, manual["id"], "/private/receipt.png", "d" * 64)
+        gateway_order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        from sales_engine import mark_gateway_paid, sales_summary
+        mark_gateway_paid(self.db, gateway_order["id"], "test", "event-summary", True)
+        summary = sales_summary(self.db)
+        self.assertEqual(summary["orders_by_status"]["review"], 1)
+        self.assertEqual(sum(x["amount_minor"] for x in summary["collected_revenue"]), 500000)
+        self.assertEqual(summary["customers"], 1)
+
     def test_gateway_requires_verified_and_event_is_idempotent(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
         with self.assertRaises(SalesError):
