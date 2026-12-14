@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+LOG=/var/log/multi-x-install.log
+mkdir -p /var/log
+touch "$LOG"
+exec > >(tee -a "$LOG") 2>&1
+trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
+die(){ echo "[FATAL] $*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "Run as root."
+. /etc/os-release
+[[ "$ID" == ubuntu ]] || die "Only Ubuntu is supported."
+case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required." ;; esac
+[[ "$(dpkg --print-architecture)" == amd64 ]] || die "Only amd64 is supported."
+
+for svc in strongswan-starter xl2tpd; do
+  systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; use a clean dedicated VPS."
+done
+for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd; do
+  [[ ! -e "$file" ]] || die "$file exists; refusing to overwrite VPN configuration."
+done
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  die "UFW is active. Installer will not rewrite an existing firewall policy."
+fi
+for port in 500 4500 1701; do
+  ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
+done
+
+echo "MULTI-X clean-server installer"
+read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN
+[[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" == *.* ]] || die "A valid fully-qualified domain is required."
+read -r -p "Let's Encrypt email: " EMAIL
+[[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
+read -r -p "Panel administrator username [admin]: " ADMIN_USER
+[[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
+[[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
+read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN
+ADMIN_IDS=""
+if [[ -n "$BOT_TOKEN" ]]; then
+  read -r -p "Telegram numeric administrator IDs (comma-separated): " ADMIN_IDS
+  [[ "$ADMIN_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "Valid numeric Telegram administrator IDs are required."
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl git nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp iptables iptables-persistent
+
+WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+[[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
+SERVER_IP=$(curl -4fsS --max-time 8 https://api.ipify.org || hostname -I | awk '{print $1}')
+[[ -n "$SERVER_IP" ]] || die "Could not determine public IPv4."
+
+APP_DIR=/opt/multi-x
+[[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; refusing to overwrite."
+git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
+cd "$APP_DIR"
+install -d -m 0700 /var/lib/multi-x /var/lib/multi-x/receipts /etc/multi-x /run/l2tp-online
+python3 -m venv "$APP_DIR/.venv"
+"$APP_DIR/.venv/bin/pip" install --upgrade pip
+"$APP_DIR/.venv/bin/pip" install -r requirements.txt
+
+SESSION_SECRET=$(openssl rand -hex 48)
+ADMIN_PASSWORD=$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)
+IPSEC_PSK=$(openssl rand -hex 32)
+cat > /etc/multi-x/multi-x.env <<EOF
+MULTIX_SESSION_SECRET=$SESSION_SECRET
+MULTIX_ADMIN_USER=$ADMIN_USER
+MULTIX_ADMIN_PASSWORD=$ADMIN_PASSWORD
+MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
+MULTIX_ONLINE_DIR=/run/l2tp-online
+MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
+MULTIX_TELEGRAM_BOT_TOKEN=$BOT_TOKEN
+MULTIX_TELEGRAM_ADMIN_IDS=$ADMIN_IDS
+EOF
+chmod 600 /etc/multi-x/multi-x.env
+
+cat > /etc/ipsec.conf <<'EOF'
+config setup
+    uniqueids=no
+conn L2TP-PSK
+    keyexchange=ikev1
+    type=transport
+    authby=psk
+    left=%defaultroute
+    leftprotoport=17/1701
+    right=%any
+    rightprotoport=17/%any
+    ike=aes256-sha1-modp2048,aes128-sha1-modp2048
+    esp=aes256-sha1
+    forceencaps=yes
+    dpdaction=clear
+    dpddelay=30s
+    rekey=no
+    auto=add
+EOF
+printf ': PSK "%s"\n' "$IPSEC_PSK" > /etc/ipsec.secrets
+chmod 600 /etc/ipsec.secrets
+
+install -d -m 0755 /etc/xl2tpd
+cat > /etc/xl2tpd/xl2tpd.conf <<'EOF'
+[global]
+port = 1701
+[lns default]
+ip range = 192.168.42.10-192.168.42.250
+local ip = 192.168.42.1
+require authentication = yes
+name = l2tp-server
+pppoptfile = /etc/ppp/options.xl2tpd
+length bit = yes
+EOF
+cat > /etc/ppp/options.xl2tpd <<'EOF'
+ipcp-accept-local
+ipcp-accept-remote
+ms-dns 1.1.1.1
+ms-dns 8.8.8.8
+noccp
+auth
+refuse-pap
+refuse-chap
+refuse-eap
+require-mschap-v2
+require-mppe-128
+name l2tp-server
+mtu 1400
+mru 1400
+lock
+proxyarp
+connect-delay 5000
+lcp-echo-interval 30
+lcp-echo-failure 4
+EOF
+if [[ ! -e /etc/ppp/chap-secrets ]]; then
+  printf '# MULTI-X managed L2TP users. Managed entries are added by the panel.\n' > /etc/ppp/chap-secrets
+fi
+chmod 600 /etc/ppp/chap-secrets
+install -m 0750 scripts/multix-ppp-up /etc/ppp/ip-up.d/99-multix
+install -m 0750 scripts/multix-ppp-down /etc/ppp/ip-down.d/99-multix
+
+cat > /etc/sysctl.d/90-multi-x.conf <<'EOF'
+net.ipv4.ip_forward=1
+EOF
+sysctl --system
+
+for rule in \
+  "-p udp --dport 500 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p udp --dport 4500 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p udp --dport 1701 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p tcp --dport 80 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p tcp --dport 443 -m comment --comment MULTI-X -j ACCEPT"; do
+  # shellcheck disable=SC2086
+  iptables -C INPUT $rule 2>/dev/null || iptables -I INPUT 1 $rule
+done
+iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT
+iptables -C FORWARD -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT
+iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
+netfilter-persistent save
+
+cat > /etc/systemd/system/multi-x-web.service <<'EOF'
+[Unit]
+Description=MULTI-X VPN administration web application
+After=network.target
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/multi-x
+EnvironmentFile=/etc/multi-x/multi-x.env
+ExecStart=/opt/multi-x/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8765
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/l2tp-online /run
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+[Install]
+WantedBy=multi-user.target
+EOF
+install -m 0644 systemd/multi-x-accounting.service /etc/systemd/system/multi-x-accounting.service
+install -m 0644 systemd/multi-x-bot.service /etc/systemd/system/multi-x-bot.service
+
+cat > /etc/nginx/sites-available/multi-x <<EOF
+server {
+    listen 80;
+    server_name $DOMAIN;
+    client_max_body_size 6m;
+    location / {
+        proxy_pass http://127.0.0.1:8765;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+    }
+}
+EOF
+ln -sfn /etc/nginx/sites-available/multi-x /etc/nginx/sites-enabled/multi-x
+rm -f /etc/nginx/sites-enabled/default
+nginx -t
+
+systemctl daemon-reload
+systemctl enable --now strongswan-starter xl2tpd multi-x-accounting multi-x-web nginx
+if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
+certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
+systemctl reload nginx
+
+echo
+echo "================ MULTI-X INSTALL COMPLETE ================"
+echo "Panel URL:       https://$DOMAIN/"
+echo "Admin username:  $ADMIN_USER"
+echo "Admin password:  $ADMIN_PASSWORD"
+echo "Server IPv4:     $SERVER_IP"
+echo "IPsec PSK:       $IPSEC_PSK"
+echo "L2TP subnet:     192.168.42.0/24"
+echo "Egress interface: $WAN_IF"
+echo "Log file:        $LOG"
+echo "Save the admin password and IPsec PSK now; they will not be displayed again."
+echo "==========================================================="
