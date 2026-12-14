@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from pydantic import BaseModel, Field
 import l2tp_engine
 import sales_engine
+import fulfillment
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
@@ -576,26 +577,13 @@ def sales_order_approve(order_id: int, request: Request):
     require_csrf(request)
     require_linux_root()
     try:
-        order = sales_engine.approve_manual(DB_PATH, order_id)
-        username = order.get("vpn_username") or f"mx{order_id}"
-        expires_at = int(time.time()) + int(order["duration_days"]) * 86400
-        existing = {x["username"]: x for x in l2tp_engine.list_accounts(DB_PATH)}
-        if username in existing:
-            if existing[username]["enabled"]:
-                l2tp_engine.set_enabled(DB_PATH, l2tp_paths()[0], SECRET, username, False)
-            enabled = l2tp_engine.set_enabled(DB_PATH, l2tp_paths()[0], SECRET, username, True)
-            password = enabled["password"]
-        else:
-            credentials = l2tp_engine.create_account(DB_PATH, l2tp_paths()[0], SECRET,
-                username, expires_at, order["quota_bytes"])
-            password = credentials["password"]
-        sales_engine.mark_fulfilled(DB_PATH, order_id, username)
+        result = fulfillment.fulfill_paid_order(DB_PATH, l2tp_paths()[0], SECRET, order_id)
     except (sales_engine.SalesError, l2tp_engine.L2TPError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except OSError:
         raise HTTPException(status_code=500, detail="Payment approved but VPN account provisioning failed; retry after checking CHAP file")
     audit(current_admin(request), "sales_order_fulfilled", str(order_id))
-    return {"ok": True, "order_id": order_id, "username": username, "password": password,
+    return {"ok": True, **result,
             "warning": "Save these credentials now; the password is shown once."}
 
 
