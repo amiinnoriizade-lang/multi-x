@@ -69,7 +69,7 @@ async def verify_zarinpal(db_path, authority, merchant_id, sandbox=False, client
     order = sales_engine.get_order_by_authority(db_path, authority)
     if not order:
         raise GatewayError("Unknown payment authority")
-    if order["status"] in {"paid", "fulfilled"}:
+    if order["status"] in {"paid", "fulfilling", "fulfilled"}:
         return {"order_id": order["id"], "verified": True, "already_processed": True,
                 "gateway_ref": order.get("gateway_ref")}
     if order["status"] != "pending" or order["payment_method"] != "gateway":
