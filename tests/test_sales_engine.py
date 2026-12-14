@@ -2,6 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import l2tp_engine
+import sales_engine
+
 from sales_engine import (
     SalesError, approve_manual, attach_receipt, create_order, create_plan,
     init_schema, list_orders, mark_fulfilled, mark_gateway_paid, reject_manual,
@@ -37,6 +40,24 @@ class SalesEngineTests(unittest.TestCase):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
         attach_receipt(self.db, order["id"], "/private/receipt.png", "b" * 64)
         self.assertEqual(reject_manual(self.db, order["id"])["status"], "rejected")
+
+    def test_customer_accounts_reports_delivery_and_online_status_without_password(self):
+        l2tp_engine.init_schema(self.db)
+        order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        mark_gateway_paid(self.db, order["id"], "test", "customer-status-event", True)
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("INSERT INTO vpn_accounts(username,password_hash,enabled,expires_at,quota_bytes,used_bytes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                ("mx-customer", "hash-never-returned", 1, 2000000000, 10_000_000, 2_000_000, 1, 1))
+            conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                (order["id"], "mx-customer", 1))
+            conn.execute("INSERT INTO vpn_sessions(username,iface,remote_ip,started_at) VALUES(?,?,?,?)",
+                ("mx-customer", "ppp77", "198.51.100.7", 1))
+        accounts = sales_engine.customer_accounts(self.db, self.customer["id"])
+        self.assertEqual(len(accounts), 1)
+        self.assertEqual(accounts[0]["username"], "mx-customer")
+        self.assertEqual(accounts[0]["online_sessions"], 1)
+        self.assertEqual(accounts[0]["remote_ips"], "198.51.100.7")
+        self.assertNotIn("password_hash", accounts[0])
 
     def test_sales_summary_excludes_unapproved_receipts_from_revenue(self):
         manual = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
