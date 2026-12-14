@@ -324,3 +324,19 @@ def sales_summary(db_path):
         "customers": int(customer_count),
         "active_plans": int(plan_count),
     }
+
+
+def customer_accounts(db_path, customer_id):
+    """List VPN accounts delivered to a customer, without exposing credentials."""
+    with connect(db_path) as c:
+        rows = c.execute("""SELECT a.username,a.enabled,a.expires_at,a.quota_bytes,a.used_bytes,
+            o.id AS order_id,o.status AS order_status,
+            (SELECT COUNT(*) FROM vpn_sessions s
+             WHERE s.username=a.username AND s.ended_at IS NULL) AS online_sessions,
+            (SELECT GROUP_CONCAT(s.remote_ip, ', ') FROM vpn_sessions s
+             WHERE s.username=a.username AND s.ended_at IS NULL AND s.remote_ip IS NOT NULL) AS remote_ips
+            FROM orders o
+            JOIN order_fulfillments f ON f.order_id=o.id
+            JOIN vpn_accounts a ON a.username=f.vpn_username
+            WHERE o.customer_id=? ORDER BY o.id DESC""", (customer_id,)).fetchall()
+    return [dict(r) for r in rows]
