@@ -146,8 +146,8 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
     now = int(time.time())
     if expires_at is not None and expires_at <= now:
         raise L2TPError("Expiry must be in the future")
-    if quota_bytes is not None and quota_bytes <= 0:
-        raise L2TPError("Quota must be positive")
+    if quota_bytes is not None and quota_bytes < 0:
+        raise L2TPError("Quota cannot be negative")
     password = password if password is not None else make_password()
     with connect(db_path) as c:
         if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
@@ -189,13 +189,17 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
     return {"changed": True, "password": password}
 
 
-def renew_account(db_path, username, expires_at=None, add_days=None):
+def renew_account(db_path, username, expires_at=None, add_days=None,
+                  quota_bytes=None, reset_usage=False):
     if (expires_at is None) == (add_days is None):
         raise L2TPError("Provide either expires_at or add_days")
     if add_days is not None and (add_days < 1 or add_days > 3650):
         raise L2TPError("add_days must be between 1 and 3650")
+    if quota_bytes is not None and quota_bytes <= 0:
+        raise L2TPError("Quota must be positive")
     with connect(db_path) as c:
-        row = c.execute("SELECT expires_at FROM vpn_accounts WHERE username=?", (username,)).fetchone()
+        row = c.execute("SELECT expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
+                        (username,)).fetchone()
         if not row:
             raise L2TPError("Account not found")
         if add_days is not None:
@@ -203,9 +207,13 @@ def renew_account(db_path, username, expires_at=None, add_days=None):
             expires_at = base + add_days * 86400
         if expires_at <= int(time.time()):
             raise L2TPError("Expiry must be in the future")
-        c.execute("UPDATE vpn_accounts SET expires_at=?,updated_at=? WHERE username=?",
-                  (expires_at, int(time.time()), username))
-    return {"username": username, "expires_at": expires_at}
+        next_quota = row["quota_bytes"] if quota_bytes is None else (None if quota_bytes == 0 else quota_bytes)
+        next_used = 0 if reset_usage else row["used_bytes"]
+        c.execute("""UPDATE vpn_accounts SET expires_at=?,quota_bytes=?,used_bytes=?,updated_at=?
+                     WHERE username=?""",
+                  (expires_at, next_quota, next_used, int(time.time()), username))
+    return {"username": username, "expires_at": expires_at,
+            "quota_bytes": next_quota, "used_bytes": next_used}
 
 
 def delete_account(db_path, chap_path, username):
