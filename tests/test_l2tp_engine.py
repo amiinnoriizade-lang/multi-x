@@ -127,6 +127,31 @@ class L2TPEngineTests(unittest.TestCase):
                        pid_dir=self.tmp.name, proc_dir=str(Path(self.tmp.name) / "proc"))
         self.assertFalse((self.online / "ppp8").exists())
 
+    def test_marker_failure_ends_session_and_terminates_pppd(self):
+        create_account(self.db, self.chap, "x" * 40, "marker_user")
+        iface = Path(self.tmp.name) / "sys" / "ppp10" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        bad_online = Path(self.tmp.name) / "not-a-directory"
+        bad_online.write_text("block mkdir")
+        pid_dir = Path(self.tmp.name) / "run"
+        proc_dir = Path(self.tmp.name) / "proc"
+        pid_dir.mkdir()
+        (proc_dir / "9876").mkdir(parents=True)
+        (pid_dir / "ppp10.pid").write_text("9876")
+        (proc_dir / "9876" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        from unittest.mock import patch
+        with patch("l2tp_engine.os.kill") as kill:
+            with self.assertRaises(FileExistsError):
+                session_up(self.db, str(bad_online), "marker_user", "ppp10",
+                           sysfs_dir=str(Path(self.tmp.name) / "sys"),
+                           pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+            kill.assert_called_once()
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute("SELECT ended_at FROM vpn_sessions WHERE iface='ppp10'").fetchone()[0]
+        self.assertIsNotNone(ended)
+
     def test_pppd_termination_verifies_process_arguments(self):
         pid_dir = Path(self.tmp.name) / "run"
         proc_dir = Path(self.tmp.name) / "proc"
