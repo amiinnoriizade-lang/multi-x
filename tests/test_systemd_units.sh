@@ -25,7 +25,7 @@ if grep -Eq '^ReadWritePaths=.*(^|[[:space:]])/run([[:space:]]|$)' "$engine" "$a
   exit 1
 fi
 echo "MULTI-X runtime directory and service ordering checks passed"
- multi-x.conf
+ systemd/multi-x.conf
 grep -Eq '^RuntimeDirectoryMode=0750$' "$engine"
 grep -Eq '^ReadWritePaths=.* /run/multi-x /run/l2tp-online$' "$engine"
 grep -Eq '^After=.*multi-x-engine.service$' "$accounting"
