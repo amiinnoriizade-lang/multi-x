@@ -4,7 +4,7 @@ Standalone L2TP account management and VPN sales platform.
 
 ## Current implementation status
 
-**Stages 1–3 — development foundations implemented; clean-server acceptance testing remains pending.**
+**Development status: web panel, L2TP account APIs, accounting hooks, sales/payment foundations, Telegram bot, and an initial installer exist. Production acceptance is NOT complete; clean-server and live VPN tests remain pending.**
 
 The repository now contains an initial FastAPI application (app.py) with:
 - A responsive Persian RTL black-and-gold login/dashboard interface.
@@ -15,19 +15,21 @@ The repository now contains an initial FastAPI application (app.py) with:
 - L2TP account API and Persian management screen are present: create, list, renew, enable/disable, delete.
 - The account adapter writes only its requested CHAP entry and preserves unrelated lines; account passwords are shown once and only a verifier is stored in the MULTI-X database.
 - PPP up/down hook scripts and a systemd accounting worker are included. The worker samples per-interface sysfs byte counters, stores per-session totals, and disables expired or exhausted accounts.
-- These L2TP components have automated unit/API tests, but are not yet installed or validated against a live strongSwan/xl2tpd/pppd host. No installer is provided yet.
+- The privileged root engine is isolated behind a Unix socket; the web and bot services run as the unprivileged `multix` user.
+- Sales modules include customers, plans, orders, receipt storage, manual approval, ZarinPal request/verification, and shared fulfillment foundations. Telegram handlers include catalog, card/gateway selection, receipt submission, and admin approval/rejection.
+- `install.sh` is an initial interactive Ubuntu 22.04/24.04 amd64 installer. It has syntax/CI coverage only; it has NOT been proven on a clean VPS.
 
-This is an initial code foundation, not a finished or production-ready panel. It has not yet passed a full install, browser, security, or VPS test. No installer is provided yet.
+This remains an incomplete development build, not a finished or production-ready panel. Do not deploy it for customers until clean-VPS installation, browser workflows, real L2TP/IPsec connectivity, quota accuracy, payment callbacks, and security testing have passed.
 
 ## Project goals and implementation order
 
-1. **Core web panel:** authentication, dashboard, navigation, settings, audit log.
-2. **L2TP/IPsec engine:** create, list, renew, disable, enable, and delete accounts; enforce expiry and quota.
-3. **Live state and accounting:** online/offline sessions, traffic usage, session termination.
-4. **Sales backend:** customers, products, plans, pricing, orders, receipts, and reports.
-5. **Telegram bot:** catalog, ordering, payment, delivery, renewals, and customer status using the same backend.
-6. **Payments:** manual card-to-card receipt review and verified online gateway webhooks, with idempotent fulfillment.
-7. **Clean-server installer and operations:** Ubuntu validation, isolated services, backups, logs, health checks, and repeatable installation tests.
+1. **Core web panel:** login, dashboard, navigation, settings, audit log, and L2TP/sales screens are present; browser acceptance and some admin workflows remain.
+2. **L2TP/IPsec engine:** account lifecycle code exists; live strongSwan/xl2tpd/pppd validation, username edge cases, and quota/expiry enforcement need integration testing.
+3. **Live state and accounting:** PPP hooks and sysfs sampling exist; verify byte direction, reconnect handling, counter resets, and disconnect behavior on a real host.
+4. **Sales backend:** customers, plans, orders, receipts, and fulfillment code exist; reports and full lifecycle testing remain.
+5. **Telegram bot:** initial catalog, orders, payment choices, receipt intake, and admin review exist; full bot acceptance and renewal/status flows remain.
+6. **Payments:** manual approval and ZarinPal verification foundations exist; race/idempotency and provider acceptance testing remain.
+7. **Clean-server installer and operations:** initial installer and services exist; backups, rollback, firewall variants, and repeatable clean-VPS tests remain.
 8. **WireGuard site-to-site traffic tunnel:** only after the panel and core VPN lifecycle are complete.
 
 Do not skip ahead to the tunnel while stages 1–7 are unfinished.
