@@ -153,11 +153,12 @@ def approve_manual(db_path, order_id):
         order = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes,cu.telegram_id
             FROM orders o JOIN plans p ON p.id=o.plan_id
             JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
-        if not order or order["payment_method"] != "card_transfer" or order["status"] != "review":
-            raise SalesError("Order is not awaiting manual approval")
+        if not order or order["payment_method"] != "card_transfer" or order["status"] not in {"review", "paid"}:
+            raise SalesError("Order is not awaiting manual approval or fulfillment retry")
         if not c.execute("SELECT 1 FROM payment_receipts WHERE order_id=?", (order_id,)).fetchone():
             raise SalesError("A receipt is required before approval")
-        c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (int(time.time()), order_id))
+        if order["status"] == "review":
+            c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (int(time.time()), order_id))
         return dict(order)
 
 
@@ -203,3 +204,22 @@ def mark_fulfilled(db_path, order_id, vpn_username):
         c.execute("UPDATE orders SET status='fulfilled',vpn_username=?,updated_at=? WHERE id=?",
                   (vpn_username, int(time.time()), order_id))
     return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
+
+def get_receipt_path(db_path, order_id):
+    with connect(db_path) as c:
+        row = c.execute("SELECT stored_path FROM payment_receipts WHERE order_id=? ORDER BY id DESC LIMIT 1",
+                        (order_id,)).fetchone()
+        return row["stored_path"] if row else None
+
+
+def get_order(db_path, order_id):
+    with connect(db_path) as c:
+        row = c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_customers(db_path, limit=200):
+    with connect(db_path) as c:
+        rows = c.execute("SELECT * FROM customers ORDER BY id DESC LIMIT ?",
+                         (max(1, min(int(limit), 500)),)).fetchall()
+        return [dict(r) for r in rows]
