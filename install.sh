@@ -120,7 +120,7 @@ conn L2TP-PSK
     rekey=no
     auto=add
 EOF
-IPSEC_PSK_ESCAPED=$(printf '%s' "$IPSEC_PSK" | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g')
+IPSEC_PSK_ESCAPED=$(printf '%s' "$IPSEC_PSK" | sed 's/\\/\\\\/g; s/"/\\"/g')
 printf ': PSK "%s"\n' "$IPSEC_PSK_ESCAPED" > /etc/ipsec.secrets
 unset IPSEC_PSK IPSEC_PSK_ESCAPED
 chmod 600 /etc/ipsec.secrets
