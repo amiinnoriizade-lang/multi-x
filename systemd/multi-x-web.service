@@ -1,0 +1,28 @@
+[Unit]
+Description=MULTI-X VPN administration web application
+After=network.target multi-x-engine.service
+Requires=multi-x-engine.service
+
+[Service]
+Type=simple
+User=multix
+Group=multix
+UMask=0007
+WorkingDirectory=/opt/multi-x
+EnvironmentFile=/etc/multi-x/multi-x.env
+Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+Environment=MULTIX_ENGINE_SOCKET=/run/multi-x/engine.sock
+ExecStart=/opt/multi-x/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8765
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /run/multi-x
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
