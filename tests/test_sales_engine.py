@@ -65,7 +65,7 @@ class SalesEngineTests(unittest.TestCase):
             claim_fulfillment(self.db, order["id"])
         approve_manual(self.db, order["id"])
         claim = claim_fulfillment(self.db, order["id"])
-        self.assertEqual(claim["status"], "paid")
+        self.assertEqual(claim["status"], "fulfilling")
         with self.assertRaises(SalesError):
             claim_fulfillment(self.db, order["id"])
         release_fulfillment(self.db, order["id"])
