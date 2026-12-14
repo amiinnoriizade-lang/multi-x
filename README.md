@@ -16,7 +16,7 @@ The repository now contains an initial FastAPI application (app.py) with:
 - The account adapter writes only its requested CHAP entry and preserves unrelated lines; account passwords are shown once and only a verifier is stored in the MULTI-X database.
 - PPP up/down hook scripts and a systemd accounting worker are included. The worker samples per-interface sysfs byte counters, stores per-session totals, and disables expired or exhausted accounts.
 - The privileged root engine is isolated behind a Unix socket; the web and bot services run as the unprivileged `multix` user.
-- Sales modules include customers, plans, orders, receipt storage, manual approval, ZarinPal request/verification, and shared fulfillment foundations. Telegram handlers include catalog, card/gateway selection, receipt submission, and admin approval/rejection.
+- Sales modules include customers, plans, orders, receipt storage, manual approval, ZarinPal request/verification, idempotent fulfillment claims, and a currency-separated collected-revenue summary. The admin panel exposes customer VPN status (online/offline, expiry, usage and active remote IPs) without returning password hashes. Telegram handlers include catalog, card/gateway selection, receipt submission, admin approval/rejection, order history, and `/myaccount` for a customer's own VPN status.
 - `install.sh` is an initial interactive Ubuntu 22.04/24.04 amd64 installer. It has syntax/CI coverage only; it has NOT been proven on a clean VPS.
 
 This remains an incomplete development build, not a finished or production-ready panel. Do not deploy it for customers until clean-VPS installation, browser workflows, real L2TP/IPsec connectivity, quota accuracy, payment callbacks, and security testing have passed.
@@ -26,7 +26,7 @@ This remains an incomplete development build, not a finished or production-ready
 1. **Core web panel:** login, dashboard, navigation, settings, audit log, and L2TP/sales screens are present; browser acceptance and some admin workflows remain.
 2. **L2TP/IPsec engine:** account lifecycle code exists; live strongSwan/xl2tpd/pppd validation, username edge cases, and quota/expiry enforcement need integration testing.
 3. **Live state and accounting:** PPP hooks and sysfs sampling exist; verify byte direction, reconnect handling, counter resets, and disconnect behavior on a real host.
-4. **Sales backend:** customers, plans, orders, receipts, and fulfillment code exist; reports and full lifecycle testing remain.
+4. **Sales backend:** customers, plans, orders, receipts, and fulfillment code exist; advanced reports and full lifecycle testing remain.
 5. **Telegram bot:** initial catalog, orders, payment choices, receipt intake, and admin review exist; full bot acceptance and renewal/status flows remain.
 6. **Payments:** manual approval and ZarinPal verification foundations exist; race/idempotency and provider acceptance testing remain.
 7. **Clean-server installer and operations:** initial installer and services exist; backups, rollback, firewall variants, and repeatable clean-VPS tests remain.
