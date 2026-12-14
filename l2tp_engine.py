@@ -4,6 +4,7 @@ This module manages only MULTI-X-owned CHAP entries. It never rewrites IPsec,
 xl2tpd, firewall, routing, or unrelated PPP configuration.
 """
 import fcntl
+import json
 import os
 import re
 import secrets
@@ -13,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-USERNAME_RE = re.compile(r"^[^\s\x00-\x1f\x7f]+$")
+USERNAME_RE = re.compile(r"^[^\x00-\x1f\x7f]+$")
 PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-"
 
 
@@ -138,7 +139,7 @@ def list_accounts(db_path):
 
 def create_account(db_path, chap_path, secret, username, expires_at=None, quota_bytes=None, password=None):
     if not USERNAME_RE.fullmatch(username or ""):
-        raise L2TPError("Username cannot contain whitespace or control characters")
+        raise L2TPError("Username cannot contain control characters or line breaks")
     _secrets_field(username)
     if password is not None:
         _secrets_field(password)
@@ -227,10 +228,16 @@ def online_accounts(online_dir):
         if not f.is_file() or not f.name.startswith("ppp"):
             continue
         try:
-            parts = f.read_text(encoding="utf-8").strip().split()
-            if len(parts) >= 3:
-                result.append({"username": parts[0], "remote_ip": parts[1],
-                               "iface": parts[2], "connected_at": parts[3] if len(parts) > 3 else None})
+            raw = f.read_text(encoding="utf-8").strip()
+            if raw.startswith("{"):
+                item = json.loads(raw)
+                if isinstance(item, dict) and item.get("iface") == f.name:
+                    result.append(item)
+            else:
+                parts = raw.split()
+                if len(parts) >= 3:
+                    result.append({"username": parts[0], "remote_ip": parts[1],
+                                   "iface": parts[2], "connected_at": parts[3] if len(parts) > 3 else None})
         except OSError:
             continue
     return result
@@ -298,7 +305,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
         os.chmod(p, 0o700)
     temp = p / (iface + ".tmp")
     target = p / iface
-    temp.write_text(f"{username} {remote_ip or 'unknown'} {iface} {stamp}\n", encoding="utf-8")
+    temp.write_text(json.dumps({"username": username, "remote_ip": remote_ip or "unknown", "iface": iface, "connected_at": stamp}, ensure_ascii=False) + "\n", encoding="utf-8")
     try:
         os.chown(temp, 0, grp.getgrnam("multix").gr_gid)
         os.chmod(temp, 0o640)
