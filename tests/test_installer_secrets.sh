@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-source <(sed -n '/^escape_ipsec_psk()/,/^}/p' "$ROOT/install.sh")
+source <(grep '^escape_ipsec_psk()' "$ROOT/install.sh")
 
 input='back\slash and "quote"'
 expected='back\\slash and \"quote\"'
