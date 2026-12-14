@@ -156,6 +156,7 @@ class PanelTests(unittest.TestCase):
         customer = sales_engine.upsert_customer(app.DB_PATH, display_name="Retry customer")
         order = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "card_transfer")
         sales_engine.attach_receipt(app.DB_PATH, order["id"], "/tmp/test-receipt.jpg", "a" * 64)
+        sales_engine.approve_manual(app.DB_PATH, order["id"])
         username = f"mx{order['id']}"
         chap = os.environ["MULTIX_CHAP_SECRETS"]
         l2tp_engine.create_account(app.DB_PATH, chap, app.SECRET, username, quota_bytes=100)
