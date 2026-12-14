@@ -16,6 +16,7 @@ import l2tp_engine
 import sales_engine
 import fulfillment
 import privileged_client
+import gateway
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
@@ -592,3 +593,73 @@ def sales_order_reject(order_id: int, request: Request):
         raise HTTPException(status_code=400, detail=str(exc))
     audit(current_admin(request), "sales_order_rejected", str(order_id))
     return {"ok": True, **result}
+
+
+@app.post("/api/sales/orders/{order_id}/gateway/start")
+async def sales_gateway_start(order_id: int, request: Request):
+    require_csrf(request)
+    merchant = os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID", "")
+    public_url = os.environ.get("MULTIX_PUBLIC_URL", "").rstrip("/")
+    if not public_url.startswith("https://"):
+        raise HTTPException(status_code=503, detail="A public HTTPS panel URL is required for online payment")
+    try:
+        result = await gateway.start_zarinpal(DB_PATH, order_id, merchant,
+            public_url + "/api/payments/zarinpal/callback",
+            sandbox=os.environ.get("MULTIX_ZARINPAL_SANDBOX", "0") == "1")
+    except gateway.GatewayError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "gateway_payment_started", str(order_id))
+    return {"ok": True, **result}
+
+
+@app.get("/api/payments/zarinpal/callback", response_class=HTMLResponse)
+async def zarinpal_callback(request: Request):
+    authority = request.query_params.get("Authority", "")
+    status = request.query_params.get("Status", "").upper()
+    if not authority or len(authority) > 128:
+        return HTMLResponse("<h2>شناسه پرداخت معتبر نیست.</h2>", status_code=400)
+    order = sales_engine.get_order_by_authority(DB_PATH, authority)
+    if not order:
+        return HTMLResponse("<h2>سفارش پرداخت پیدا نشد.</h2>", status_code=404)
+    if status != "OK":
+        if order["status"] == "pending":
+            sales_engine.mark_gateway_failed(DB_PATH, order["id"])
+        return HTMLResponse("<h2>پرداخت انجام نشد یا توسط کاربر لغو شد.</h2>")
+    merchant = os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID", "")
+    try:
+        await gateway.verify_zarinpal(DB_PATH, authority, merchant,
+            sandbox=os.environ.get("MULTIX_ZARINPAL_SANDBOX", "0") == "1")
+        latest = sales_engine.get_order(DB_PATH, order["id"])
+        if latest["status"] == "fulfilled":
+            return HTMLResponse("<h2>این پرداخت قبلاً تأیید و سرویس تحویل شده است.</h2>")
+        result = privileged_client.request("fulfill", order_id=order["id"])
+        telegram_token = os.environ.get("MULTIX_TELEGRAM_BOT_TOKEN", "")
+        with sales_engine.connect(DB_PATH) as conn:
+            customer = conn.execute("""SELECT cu.telegram_id FROM orders o
+                JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order["id"],)).fetchone()
+        if telegram_token and customer and customer["telegram_id"]:
+            import httpx
+            message = (f'پرداخت تأیید شد.\nنام کاربری: {result["username"]}\n'
+                       f'رمز عبور: {result["password"]}\nرمز را در جای امن ذخیره کنید.')
+            try:
+                async with httpx.AsyncClient(timeout=10) as client:
+                    await client.post(f"https://api.telegram.org/bot{telegram_token}/sendMessage",
+                        json={"chat_id": int(customer["telegram_id"]), "text": message})
+            except httpx.HTTPError:
+                pass
+        safe_user = __import__("html").escape(result["username"])
+        safe_pass = __import__("html").escape(result["password"])
+        page = ("<!doctype html><html lang='fa' dir='rtl'><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>تحویل سرویس MULTI-X</title><body style='font-family:Tahoma;background:#101010;color:#eee;padding:30px'>"
+                "<h2>پرداخت تأیید شد؛ سرویس شما آماده است.</h2>"
+                f"<p>نام کاربری: <b>{safe_user}</b></p><p>رمز عبور: <b>{safe_pass}</b></p>"
+                "<p>این رمز فقط همین‌بار نمایش داده می‌شود؛ آن را ذخیره کنید.</p></body></html>")
+        response = HTMLResponse(page)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+    except (gateway.GatewayError, sales_engine.SalesError, RuntimeError) as exc:
+        return HTMLResponse("<h2>تأیید یا تحویل پرداخت کامل نشد. پشتیبانی را مطلع کنید.</h2>", status_code=400)
