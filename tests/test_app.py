@@ -91,6 +91,31 @@ class PanelTests(unittest.TestCase):
             deleted = self.client.delete("/api/vpn/accounts/api_customer", headers=self.headers())
             self.assertEqual(deleted.status_code, 200, deleted.text)
 
+    def test_sales_manual_payment_and_fulfillment_api(self):
+        with patch.object(app, "require_linux_root", lambda: None):
+            plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
+                "name": "30 days test", "duration_days": 30, "quota_bytes": 1000000,
+                "price_minor": 250000, "currency": "IRR"
+            })
+            self.assertEqual(plan.status_code, 200, plan.text)
+            customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
+                "display_name": "Test Buyer", "telegram_id": "123456789"
+            })
+            self.assertEqual(customer.status_code, 200, customer.text)
+            order = self.client.post("/api/sales/orders", headers=self.headers(), json={
+                "customer_id": customer.json()["customer"]["id"],
+                "plan_id": plan.json()["plan"]["id"], "payment_method": "card_transfer"
+            })
+            self.assertEqual(order.status_code, 200, order.text)
+            oid = order.json()["order"]["id"]
+            receipt = self.client.post(f"/api/sales/orders/{oid}/receipt",
+                headers=self.headers(), files={"receipt": ("receipt.png", b"\\x89PNG\\r\\n\\x1a\\nreceipt", "image/png")})
+            self.assertEqual(receipt.status_code, 200, receipt.text)
+            approved = self.client.post(f"/api/sales/orders/{oid}/approve", headers=self.headers())
+            self.assertEqual(approved.status_code, 200, approved.text)
+            self.assertEqual(approved.json()["username"], f"mx{oid}")
+            self.assertTrue(approved.json()["password"])
+
     def test_audit_endpoint(self):
         response = self.client.get("/api/audit")
         self.assertEqual(response.status_code, 200)
