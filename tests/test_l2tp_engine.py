@@ -25,8 +25,21 @@ class L2TPEngineTests(unittest.TestCase):
         created = create_account(self.db, self.chap, "x" * 40, "customer_1", quota_bytes=100000)
         self.assertEqual(len(created["password"]), 20)
         self.assertIn("legacy l2tp-server secret *", Path(self.chap).read_text())
-        self.assertIn('customer_1 l2tp-server "', Path(self.chap).read_text())
+        self.assertIn('"customer_1" l2tp-server "', Path(self.chap).read_text())
         self.assertEqual(list_accounts(self.db)[0]["username"], "customer_1")
+
+    def test_long_custom_credentials_and_special_characters(self):
+        username = "customer-" + "u" * 200
+        password = 'pass \\ "word" ' + "x" * 500
+        created = create_account(self.db, self.chap, "x" * 40, username, password=password)
+        self.assertEqual(created["username"], username)
+        self.assertEqual(created["password"], password)
+        import shlex
+        entry = [line for line in Path(self.chap).read_text().splitlines()
+                 if line.startswith('"customer-')][0]
+        fields = shlex.split(entry)
+        self.assertEqual(fields[0], username)
+        self.assertEqual(fields[2], password)
 
     def test_duplicate_and_invalid_names_rejected(self):
         with self.assertRaises(L2TPError):
