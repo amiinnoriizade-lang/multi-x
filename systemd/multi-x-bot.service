@@ -1,0 +1,27 @@
+[Unit]
+Description=MULTI-X Telegram sales bot
+After=network-online.target multi-x-accounting.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/multi-x
+EnvironmentFile=/etc/multi-x/multi-x.env
+Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
+Environment=MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
+ExecStart=/usr/bin/python3 /opt/multi-x/telegram_bot.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/l2tp-online /run
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
