@@ -211,6 +211,58 @@ class L2TPEngineTests(unittest.TestCase):
             self.assertFalse(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
             kill.assert_not_called()
 
+    def test_quota_exhaustion_disconnects_matching_pppd_process(self):
+        create_account(self.db, self.chap, "x" * 40, "disconnect_quota", quota_bytes=1)
+        iface = Path(self.tmp.name) / "sys" / "ppp20" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "disconnect_quota", "ppp20",
+                   sysfs_dir=sysfs, pid_dir=self.tmp.name)
+        (iface / "rx_bytes").write_text("2")
+        pid_dir = Path(self.tmp.name) / "run"
+        proc_dir = Path(self.tmp.name) / "proc"
+        pid_dir.mkdir()
+        (pid_dir / "ppp20.pid").write_text("54321")
+        (proc_dir / "54321").mkdir(parents=True)
+        (proc_dir / "54321" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+
+        from unittest.mock import patch
+        with patch("l2tp_engine.os.kill") as kill:
+            result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                sysfs_dir=sysfs, pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+        self.assertEqual(result["disabled_accounts"], ["disconnect_quota"])
+        kill.assert_called_once()
+        self.assertFalse((self.online / "ppp20").exists())
+
+    def test_expired_account_is_disabled_and_active_session_terminated(self):
+        create_account(self.db, self.chap, "x" * 40, "expired_user")
+        iface = Path(self.tmp.name) / "sys" / "ppp21" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "expired_user", "ppp21",
+                   sysfs_dir=sysfs, pid_dir=self.tmp.name)
+        pid_dir = Path(self.tmp.name) / "run"
+        proc_dir = Path(self.tmp.name) / "proc"
+        pid_dir.mkdir()
+        (pid_dir / "ppp21.pid").write_text("54322")
+        (proc_dir / "54322").mkdir(parents=True)
+        (proc_dir / "54322" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET expires_at=1 WHERE username='expired_user'")
+
+        from unittest.mock import patch
+        with patch("l2tp_engine.os.kill") as kill:
+            result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                sysfs_dir=sysfs, pid_dir=str(pid_dir), proc_dir=str(proc_dir), now=2)
+        self.assertEqual(result["disabled_accounts"], ["expired_user"])
+        self.assertFalse(list_accounts(self.db)[0]["enabled"])
+        kill.assert_called_once()
+        self.assertFalse((self.online / "ppp21").exists())
+
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
         result = online_accounts(self.online)
