@@ -5,10 +5,10 @@ LOG=/var/log/multi-x-install.log
 mkdir -p /var/log
 touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
-[[ -r /dev/tty ]] || die "Run this installer from an interactive terminal."
-exec 3</dev/tty
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+[[ -r /dev/tty ]] || die "Run this installer from an interactive terminal."
+exec 3</dev/tty
 
 [[ $EUID -eq 0 ]] || die "Run as root."
 . /etc/os-release
