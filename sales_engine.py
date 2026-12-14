@@ -167,7 +167,8 @@ def approve_manual(db_path, order_id):
             raise SalesError("A receipt is required before approval")
         if order["status"] == "review":
             c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (int(time.time()), order_id))
-        return dict(order)
+        approved = c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        return dict(approved)
 
 
 def reject_manual(db_path, order_id):
@@ -226,7 +227,8 @@ def claim_fulfillment(db_path, order_id, stale_after=300):
         c.execute("""UPDATE orders SET status='fulfilling',
             fulfillment_started_at=?,updated_at=? WHERE id=?""",
             (now, now, order_id))
-        return dict(row)
+        claimed = c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        return dict(claimed)
 
 
 def release_fulfillment(db_path, order_id):
