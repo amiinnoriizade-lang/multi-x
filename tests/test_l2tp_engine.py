@@ -57,6 +57,18 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertNotEqual(first["password"], enabled["password"])
         self.assertIn(enabled["password"], Path(self.chap).read_text())
 
+    def test_disable_enable_preserves_quoted_long_username(self):
+        username = "customer service " + "u" * 200
+        create_account(self.db, self.chap, "x" * 40, username)
+        set_enabled(self.db, self.chap, "x" * 40, username, False)
+        enabled = set_enabled(self.db, self.chap, "x" * 40, username, True)
+        import shlex
+        entry = [line for line in Path(self.chap).read_text().splitlines()
+                 if line.startswith('"customer service ')][0]
+        fields = shlex.split(entry)
+        self.assertEqual(fields[0], username)
+        self.assertEqual(fields[2], enabled["password"])
+
     def test_renew_and_delete(self):
         create_account(self.db, self.chap, "x" * 40, "customer_4")
         renewed = renew_account(self.db, "customer_4", add_days=30)
