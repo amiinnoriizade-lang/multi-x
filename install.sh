@@ -35,6 +35,9 @@ read -r -p "Let's Encrypt email: " EMAIL
 read -r -p "Panel administrator username [admin]: " ADMIN_USER
 [[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
+for port in 80 443; do
+  ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
+done
 read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN
 ADMIN_IDS=""
 if [[ -n "$BOT_TOKEN" ]]; then
@@ -50,6 +53,8 @@ WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print 
 [[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
 SERVER_IP=$(curl -4fsS --max-time 8 https://api.ipify.org || hostname -I | awk '{print $1}')
 [[ -n "$SERVER_IP" ]] || die "Could not determine public IPv4."
+DOMAIN_IP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1 {print $1}')
+[[ "$DOMAIN_IP" == "$SERVER_IP" ]] || die "DNS for $DOMAIN must resolve directly to $SERVER_IP before installation (disable proxying during setup)."
 
 APP_DIR=/opt/multi-x
 [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; refusing to overwrite."
