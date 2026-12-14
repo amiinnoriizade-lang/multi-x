@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import shlex
 from pathlib import Path
 
 import l2tp_engine
@@ -22,6 +23,21 @@ class PrivilegedEngineTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_custom_l2tp_credentials_have_no_fixed_length_cap(self):
+        username = "Customer." + "u" * 180
+        password = 'P@ss\\word "quoted" ' + "x" * 420
+        created = l2tp_engine.create_account(
+            privileged_engine.DB, privileged_engine.CHAP,
+            privileged_engine.SECRET, username, password=password
+        )
+        self.assertEqual(created["username"], username)
+        self.assertEqual(created["password"], password)
+        active = [line for line in Path(privileged_engine.CHAP).read_text().splitlines()
+                  if line and not line.startswith("#")]
+        fields = shlex.split(active[0])
+        self.assertEqual(fields[0], username)
+        self.assertEqual(fields[2], password)
 
     def test_only_allowlisted_actions_are_supported(self):
         created = privileged_engine.dispatch({
