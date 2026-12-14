@@ -116,6 +116,28 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 312)
         session_down(self.db, str(self.online), "ppp7", sysfs_dir=sysfs)
 
+    def test_poll_closes_session_when_ppp_interface_disappears(self):
+        create_account(self.db, self.chap, "x" * 40, "drop_user")
+        iface = Path(self.tmp.name) / "sys" / "ppp11" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("12")
+        (iface / "tx_bytes").write_text("34")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "drop_user", "ppp11", sysfs_dir=sysfs)
+        self.assertTrue((self.online / "ppp11").exists())
+
+        import shutil
+        shutil.rmtree(Path(self.tmp.name) / "sys" / "ppp11")
+        result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                                 sysfs_dir=sysfs, now=1234567890)
+        self.assertEqual(result["disabled_accounts"], [])
+        self.assertFalse((self.online / "ppp11").exists())
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp11'"
+            ).fetchone()[0]
+        self.assertEqual(ended, 1234567890)
+
     def test_rejected_session_does_not_create_online_marker(self):
         iface = Path(self.tmp.name) / "sys" / "ppp8" / "statistics"
         iface.mkdir(parents=True)
