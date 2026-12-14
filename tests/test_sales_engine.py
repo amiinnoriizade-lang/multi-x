@@ -5,7 +5,7 @@ from pathlib import Path
 from sales_engine import (
     SalesError, approve_manual, attach_receipt, create_order, create_plan,
     init_schema, list_orders, mark_fulfilled, mark_gateway_paid, reject_manual,
-    upsert_customer, claim_fulfillment, release_fulfillment, approve_manual,
+    upsert_customer, claim_fulfillment, release_fulfillment,
 )
 
 
@@ -28,6 +28,7 @@ class SalesEngineTests(unittest.TestCase):
         attach_receipt(self.db, order["id"], "/private/receipt.png", "a" * 64)
         paid = approve_manual(self.db, order["id"])
         self.assertEqual(paid["status"], "review")
+        claim_fulfillment(self.db, order["id"])
         result = mark_fulfilled(self.db, order["id"], "mx123")
         self.assertEqual(result["status"], "fulfilled")
         self.assertEqual(list_orders(self.db)[0]["status"], "fulfilled")
