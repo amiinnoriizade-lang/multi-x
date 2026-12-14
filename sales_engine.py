@@ -215,11 +215,7 @@ def claim_fulfillment(db_path, order_id, stale_after=300):
         status = row["status"]
         if status == "fulfilled":
             raise SalesError("Order has already been fulfilled")
-        if status == "review" and row["payment_method"] == "card_transfer":
-            if not c.execute("SELECT 1 FROM payment_receipts WHERE order_id=?",
-                             (order_id,)).fetchone():
-                raise SalesError("A receipt is required before approval")
-        elif status == "paid":
+        if status == "paid":
             pass
         elif status == "fulfilling":
             started = row["fulfillment_started_at"] or 0
