@@ -114,6 +114,24 @@ class PanelTests(unittest.TestCase):
             deleted = self.client.delete("/api/vpn/accounts/api_customer", headers=self.headers())
             self.assertEqual(deleted.status_code, 200, deleted.text)
 
+    def test_account_renewal_api_changes_quota_and_can_clear_it(self):
+        with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
+            created = self.client.post("/api/vpn/accounts", headers=self.headers(), json={
+                "username": "renew_api_user", "quota_bytes": 5000
+            })
+            self.assertEqual(created.status_code, 200, created.text)
+        with __import__("sqlite3").connect(app.DB_PATH) as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=3500 WHERE username='renew_api_user'")
+        renewed = self.client.post("/api/vpn/accounts/renew_api_user/renew",
+            headers=self.headers(), json={"add_days": 30, "quota_bytes": 9000, "reset_usage": True})
+        self.assertEqual(renewed.status_code, 200, renewed.text)
+        self.assertEqual(renewed.json()["quota_bytes"], 9000)
+        self.assertEqual(renewed.json()["used_bytes"], 0)
+        unlimited = self.client.post("/api/vpn/accounts/renew_api_user/renew",
+            headers=self.headers(), json={"add_days": 30, "clear_quota": True})
+        self.assertEqual(unlimited.status_code, 200, unlimited.text)
+        self.assertIsNone(unlimited.json()["quota_bytes"])
+
     def test_sales_manual_payment_and_fulfillment_api(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
