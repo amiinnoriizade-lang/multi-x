@@ -512,7 +512,18 @@ def sales_customer_create(data: CustomerInput, request: Request):
 
 @app.get("/api/sales/summary")
 def sales_summary(request: Request):
+    current_admin(request)
     return sales_engine.sales_summary(DB_PATH)
+
+
+@app.get("/api/sales/customers/{customer_id}/accounts")
+def sales_customer_accounts(customer_id: int, request: Request):
+    current_admin(request)
+    with sales_engine.connect(DB_PATH) as conn:
+        exists = conn.execute("SELECT 1 FROM customers WHERE id=?", (customer_id,)).fetchone()
+    if not exists:
+        raise HTTPException(status_code=404, detail="Customer not found")
+    return {"accounts": sales_engine.customer_accounts(DB_PATH, customer_id)}
 
 
 @app.get("/api/sales/orders")
