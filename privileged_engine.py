@@ -20,7 +20,7 @@ def dispatch(data):
     action = data.get("action")
     if action == "create":
         return l2tp_engine.create_account(DB, CHAP, SECRET,
-            data.get("username"), data.get("expires_at"), data.get("quota_bytes"))
+            data.get("username"), data.get("expires_at"), data.get("quota_bytes"), data.get("password"))
     if action == "enabled":
         username = data.get("username")
         enabled = data.get("enabled")
