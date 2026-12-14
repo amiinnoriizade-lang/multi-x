@@ -5,7 +5,7 @@ from pathlib import Path
 from sales_engine import (
     SalesError, approve_manual, attach_receipt, create_order, create_plan,
     init_schema, list_orders, mark_fulfilled, mark_gateway_paid, reject_manual,
-    upsert_customer, claim_fulfillment, release_fulfillment,
+    upsert_customer, claim_fulfillment, release_fulfillment, approve_manual,
 )
 
 
@@ -49,14 +49,17 @@ class SalesEngineTests(unittest.TestCase):
     def test_fulfillment_claim_is_exclusive_until_released(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
         attach_receipt(self.db, order["id"], "/private/receipt.png", "c" * 64)
+        with self.assertRaises(SalesError):
+            claim_fulfillment(self.db, order["id"])
+        approve_manual(self.db, order["id"])
         claim = claim_fulfillment(self.db, order["id"])
-        self.assertEqual(claim["status"], "review")
+        self.assertEqual(claim["status"], "paid")
         with self.assertRaises(SalesError):
             claim_fulfillment(self.db, order["id"])
         release_fulfillment(self.db, order["id"])
         retry = claim_fulfillment(self.db, order["id"])
         self.assertEqual(retry["id"], order["id"])
-        self.assertEqual(retry["status"], "paid")
+        self.assertEqual(retry["status"], "fulfilling")
 
     def test_stale_fulfillment_claim_can_be_recovered(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
