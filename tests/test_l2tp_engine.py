@@ -29,7 +29,7 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(list_accounts(self.db)[0]["username"], "customer_1")
 
     def test_long_custom_credentials_and_special_characters(self):
-        username = "customer-" + "u" * 200
+        username = "customer service " + "u" * 200
         password = 'pass \\ "word" ' + "x" * 500
         created = create_account(self.db, self.chap, "x" * 40, username, password=password)
         self.assertEqual(created["username"], username)
@@ -43,7 +43,7 @@ class L2TPEngineTests(unittest.TestCase):
 
     def test_duplicate_and_invalid_names_rejected(self):
         with self.assertRaises(L2TPError):
-            create_account(self.db, self.chap, "x" * 40, "bad name")
+            create_account(self.db, self.chap, "x" * 40, "bad\\nname")
         create_account(self.db, self.chap, "x" * 40, "customer_2")
         with self.assertRaises(L2TPError):
             create_account(self.db, self.chap, "x" * 40, "customer_2")
