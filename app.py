@@ -166,6 +166,9 @@ class SettingsInput(BaseModel):
     panel_title: str = Field(default="MULTI-X", min_length=1, max_length=80)
     support_contact: str = Field(default="", max_length=160)
     timezone: str = Field(default="Asia/Tehran", min_length=1, max_length=80)
+    card_number: str = Field(default="", max_length=32)
+    card_holder: str = Field(default="", max_length=100)
+    bank_name: str = Field(default="", max_length=80)
 
 
 def check_login_limit(identity: str):
@@ -243,7 +246,10 @@ def get_settings(request: Request):
         values = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM app_settings")}
     return {"panel_title": values.get("panel_title", "MULTI-X"),
             "support_contact": values.get("support_contact", ""),
-            "timezone": values.get("timezone", "Asia/Tehran")}
+            "timezone": values.get("timezone", "Asia/Tehran"),
+            "card_number": values.get("card_number", ""),
+            "card_holder": values.get("card_holder", ""),
+            "bank_name": values.get("bank_name", "")}
 
 
 @app.put("/api/settings")
@@ -310,7 +316,7 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;bor
 <div class="content">
 <section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b id="metric-accounts">۰</b></div><div class="metric">نشست‌های آنلاین<b id="metric-online">۰</b></div><div class="metric">مصرف ثبت‌شده<b id="metric-traffic">۰ B</b></div></div><p class="note">هسته ورود مدیر، نشست امضاشده، محدودسازی تلاش ورود، تنظیمات و گزارش فعالیت آماده‌سازی شده‌اند. آمار VPN تا اتصال موتور واقعی نمایش داده نمی‌شود.</p></section>
 <section id="page-accounts" class="panel" hidden><h3>مدیریت اکانت‌های L2TP</h3><p class="note">ساخت و مدیریت حساب‌های CHAP. رمز فقط هنگام ساخت یا فعال‌سازی مجدد نمایش داده می‌شود.</p><form id="account-form"><div class="row"><input class="field" name="username" minlength="2" maxlength="48" placeholder="نام کاربری" required><input class="field" name="expiry_days" type="number" min="1" max="3650" placeholder="اعتبار به روز (خالی = بدون تاریخ)" ></div><input class="field" name="quota_gb" type="number" min="0.01" step="0.01" placeholder="حجم به GB (خالی = نامحدود)"><button>ساخت اکانت</button></form><div id="account-result" class="note"></div><div id="accounts-list" class="muted">برای مشاهده فهرست، این بخش را باز کنید.</div></section>
-<section id="page-settings" class="panel" hidden><h3>تنظیمات پنل</h3><form id="settings-form"><label>عنوان پنل<input class="field" name="panel_title" maxlength="80"></label><label>راه ارتباطی پشتیبانی<input class="field" name="support_contact" maxlength="160" placeholder="آیدی یا راه ارتباطی"></label><label>منطقه زمانی<input class="field" name="timezone" maxlength="80"></label><button>ذخیره تنظیمات</button></form><div id="settings-msg" class="err"></div></section>
+<section id="page-settings" class="panel" hidden><h3>تنظیمات پنل</h3><form id="settings-form"><label>عنوان پنل<input class="field" name="panel_title" maxlength="80"></label><label>راه ارتباطی پشتیبانی<input class="field" name="support_contact" maxlength="160" placeholder="آیدی یا راه ارتباطی"></label><label>منطقه زمانی<input class="field" name="timezone" maxlength="80"></label><h4>اطلاعات کارت‌به‌کارت</h4><label>شماره کارت<input class="field" name="card_number" maxlength="32"></label><label>نام صاحب کارت<input class="field" name="card_holder" maxlength="100"></label><label>نام بانک<input class="field" name="bank_name" maxlength="80"></label><button>ذخیره تنظیمات</button></form><div id="settings-msg" class="err"></div></section>
 <section id="page-audit" class="panel" hidden><h3>گزارش فعالیت مدیر</h3><div id="audit-list" class="muted">در حال بارگذاری…</div></section>
 <section id="page-security" class="panel" hidden><h3>تغییر رمز مدیر</h3><form id="password-form"><input class="field" name="current_password" type="password" autocomplete="current-password" placeholder="رمز فعلی" required><input class="field" name="new_password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز جدید (حداقل ۱۲ کاراکتر)" required><button>تغییر رمز</button></form><div id="password-msg" class="err"></div></section>
 </div></div></section></main><script>
