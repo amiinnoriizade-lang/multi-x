@@ -36,14 +36,14 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(created["password"], password)
         import shlex
         entry = [line for line in Path(self.chap).read_text().splitlines()
-                 if line.startswith('"customer-')][0]
+                 if line.startswith('"customer ')][0]
         fields = shlex.split(entry)
         self.assertEqual(fields[0], username)
         self.assertEqual(fields[2], password)
 
     def test_duplicate_and_invalid_names_rejected(self):
         with self.assertRaises(L2TPError):
-            create_account(self.db, self.chap, "x" * 40, "bad\\nname")
+            create_account(self.db, self.chap, "x" * 40, "bad\nname")
         create_account(self.db, self.chap, "x" * 40, "customer_2")
         with self.assertRaises(L2TPError):
             create_account(self.db, self.chap, "x" * 40, "customer_2")
