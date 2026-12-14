@@ -7,6 +7,17 @@ touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+check_firewall_is_clean(){
+  for svc in ufw firewalld nftables; do
+    systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; installer refuses to modify an existing firewall."
+  done
+  if command -v iptables-save >/dev/null 2>&1 && iptables-save 2>/dev/null | grep -qE '^-A '; then
+    die "Existing iptables rules were found; installer will not modify an existing firewall policy."
+  fi
+  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq '^[[:space:]]+(ip|ip6|tcp|udp|iif|oif|ct|meta|counter|limit|accept|drop|reject|jump|goto|masquerade|dnat|snat)([[:space:]]|$)'; then
+    die "Existing nftables rules were found; installer will not modify an existing firewall policy."
+  fi
+}
 escape_ipsec_psk(){ printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 [[ -r /dev/tty ]] || die "Run this installer from an interactive terminal."
 exec 3</dev/tty
@@ -23,9 +34,7 @@ done
 for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd; do
   [[ ! -e "$file" ]] || die "$file exists; refusing to overwrite VPN configuration."
 done
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
-  die "UFW is active. Installer will not rewrite an existing firewall policy."
-fi
+check_firewall_is_clean
 for port in 500 4500 1701; do
   ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
 done
@@ -33,6 +42,9 @@ done
 echo "MULTI-X clean-server installer"
 read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN <&3
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" == *.* ]] || die "A valid fully-qualified domain is required."
+if getent ahostsv6 "$DOMAIN" 2>/dev/null | awk '{print $1}' | grep -q .; then
+  die "An AAAA record exists for $DOMAIN, but this installer configures IPv4 only. Remove the AAAA record before continuing."
+fi
 read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
 read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
@@ -216,6 +228,7 @@ if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
 
+exec >/dev/tty 2>&1
 echo
 echo "================ MULTI-X INSTALL COMPLETE ================"
 echo "Panel URL:       https://$DOMAIN/"
