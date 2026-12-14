@@ -584,7 +584,14 @@ def sales_receipt_view(order_id: int, request: Request):
 def sales_order_approve(order_id: int, request: Request):
     require_csrf(request)
     try:
+        order = sales_engine.get_order(DB_PATH, order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found")
+        if order["payment_method"] == "card_transfer":
+            sales_engine.approve_manual(DB_PATH, order_id)
         result = privileged_client.request("fulfill", order_id=order_id)
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     audit(current_admin(request), "sales_order_fulfilled", str(order_id))
