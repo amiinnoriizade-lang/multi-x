@@ -58,6 +58,23 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertNotEqual(first["password"], enabled["password"])
         self.assertIn(enabled["password"], Path(self.chap).read_text())
 
+    def test_expired_or_exhausted_account_cannot_be_enabled_until_renewed(self):
+        create_account(self.db, self.chap, "x" * 40, "blocked_enable",
+                       expires_at=1, quota_bytes=100)
+        set_enabled(self.db, self.chap, "x" * 40, "blocked_enable", False)
+        with self.assertRaisesRegex(L2TPError, "expired"):
+            set_enabled(self.db, self.chap, "x" * 40, "blocked_enable", True)
+        renew_account(self.db, "blocked_enable", add_days=30, quota_bytes=200, reset_usage=True)
+        enabled = set_enabled(self.db, self.chap, "x" * 40, "blocked_enable", True)
+        self.assertTrue(enabled["changed"])
+        self.assertTrue(enabled["password"])
+
+        set_enabled(self.db, self.chap, "x" * 40, "blocked_enable", False)
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=200 WHERE username='blocked_enable'")
+        with self.assertRaisesRegex(L2TPError, "quota"):
+            set_enabled(self.db, self.chap, "x" * 40, "blocked_enable", True)
+
     def test_disable_enable_preserves_quoted_long_username(self):
         username = "customer service " + "u" * 200
         create_account(self.db, self.chap, "x" * 40, username)
