@@ -10,6 +10,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 import privileged_client
 import l2tp_engine
 import sales_engine
+import gateway
 
 logging.basicConfig(level=os.environ.get("MULTIX_BOT_LOG_LEVEL", "INFO"))
 log = logging.getLogger("multi-x-bot")
@@ -55,25 +56,49 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def choose_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
+    plan_id = int(query.data.split(":", 1)[1])
+    context.user_data["selected_plan"] = plan_id
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("کارت‌به‌کارت", callback_data=f"pay:card:{plan_id}")],
+        [InlineKeyboardButton("درگاه آنلاین", callback_data=f"pay:gateway:{plan_id}")]
+    ])
+    await query.edit_message_text("روش پرداخت را انتخاب کنید:", reply_markup=keyboard)
+
+
+async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
     try:
-        plan_id = int(query.data.split(":", 1)[1])
+        _, method, plan_text = query.data.split(":", 2)
+        plan_id = int(plan_text)
         user = query.from_user
         customer = sales_engine.upsert_customer(DB, str(user.id), user.username, user.full_name or "")
-        order = sales_engine.create_order(DB, customer["id"], plan_id, "card_transfer")
-    except (ValueError, sales_engine.SalesError) as exc:
-        await query.edit_message_text(f"امکان ثبت سفارش نیست: {exc}")
-        return
-    context.user_data["pending_order"] = order["id"]
-    card_number, card_holder, bank_name = card_details()
-    details = (
-        f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
-        f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
-        f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
-        f'به نام: {card_holder or "—"}\n'
-        f'بانک: {bank_name or "—"}\n\n'
-        "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید. سفارش تا بررسی مدیر معلق می‌ماند."
-    )
-    await query.edit_message_text(details)
+        payment_method = "card_transfer" if method == "card" else "gateway"
+        order = sales_engine.create_order(DB, customer["id"], plan_id, payment_method)
+        if method == "card":
+            context.user_data["pending_order"] = order["id"]
+            card_number, card_holder, bank_name = card_details()
+            details = (
+                f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\\n'
+                f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\\n'
+                f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\\n'
+                f'به نام: {card_holder or "—"}\\n'
+                f'بانک: {bank_name or "—"}\\n\\n'
+                "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
+            )
+            await query.edit_message_text(details)
+        else:
+            merchant = os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID", "")
+            public_url = os.environ.get("MULTIX_PUBLIC_URL", "").rstrip("/")
+            result = await gateway.start_zarinpal(DB, order["id"], merchant,
+                public_url + "/api/payments/zarinpal/callback",
+                sandbox=os.environ.get("MULTIX_ZARINPAL_SANDBOX", "0") == "1")
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("پرداخت آنلاین", url=result["payment_url"])]])
+            await query.edit_message_text(
+                f'سفارش شماره {order["id"]} · مبلغ {order["amount_minor"]:,} {order["currency"]}\\n'
+                "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
+    except (ValueError, sales_engine.SalesError, gateway.GatewayError) as exc:
+        await query.edit_message_text(f"امکان ثبت سفارش نیست: {str(exc)[:180]}")
 
 
 async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -185,6 +210,7 @@ def main():
     app.add_handler(CommandHandler("myorders", my_orders))
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CallbackQueryHandler(choose_plan, pattern=r"^plan:"))
+    app.add_handler(CallbackQueryHandler(choose_payment, pattern=r"^pay:"))
     app.add_handler(CallbackQueryHandler(review_order, pattern=r"^(approve|reject):"))
     app.add_handler(MessageHandler(filters.PHOTO, receive_receipt))
     app.run_polling(allowed_updates=Update.ALL_TYPES)
