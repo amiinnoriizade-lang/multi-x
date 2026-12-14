@@ -12,6 +12,7 @@ os.environ["MULTIX_ADMIN_USER"] = "admin"
 os.environ["MULTIX_ADMIN_PASSWORD"] = "initial-password-123"
 os.environ["MULTIX_CHAP_SECRETS"] = str(Path(_TMP.name) / "chap-secrets")
 os.environ["MULTIX_ONLINE_DIR"] = str(Path(_TMP.name) / "online")
+os.environ["MULTIX_RECEIPTS_DIR"] = str(Path(_TMP.name) / "receipts")
 Path(os.environ["MULTIX_CHAP_SECRETS"]).write_text("# test CHAP file\\n")
 Path(os.environ["MULTIX_ONLINE_DIR"]).mkdir()
 
