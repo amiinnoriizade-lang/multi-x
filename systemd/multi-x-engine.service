@@ -11,7 +11,7 @@ UMask=0007
 WorkingDirectory=/opt/multi-x
 EnvironmentFile=/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
-Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
+Environment=MULTIX_CHAP_SECRETS=/etc/ppp
 Environment=MULTIX_ONLINE_DIR=/run/l2tp-online
 Environment=MULTIX_ENGINE_SOCKET=/run/multi-x/engine.sock
 RuntimeDirectory=multi-x
