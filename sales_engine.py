@@ -227,7 +227,9 @@ def claim_fulfillment(db_path, order_id, stale_after=300):
         c.execute("""UPDATE orders SET status='fulfilling',
             fulfillment_started_at=?,updated_at=? WHERE id=?""",
             (now, now, order_id))
-        claimed = c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
+        claimed = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes
+            FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.id=?""",
+            (order_id,)).fetchone()
         return dict(claimed)
 
 
