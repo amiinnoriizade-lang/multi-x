@@ -356,6 +356,15 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
         for session in sessions:
             counters = _iface_counters(session["iface"], sysfs_dir)
             if counters is None:
+                # A PPP interface that has disappeared is no longer an active
+                # session. Close its DB row and remove only its MULTI-X marker;
+                # otherwise stale sessions remain open forever after abrupt drops.
+                c.execute("UPDATE vpn_sessions SET ended_at=? WHERE id=? AND ended_at IS NULL",
+                          (now, session["id"]))
+                try:
+                    (Path(online_dir) / session["iface"]).unlink()
+                except FileNotFoundError:
+                    pass
                 continue
             # PPP interface counters can reset after a driver/session reset. Treat a
             # lower counter as a fresh counter epoch instead of freezing accounting.
