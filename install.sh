@@ -41,12 +41,14 @@ for port in 80 443; do
   ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
 done
 read -r -p "ZarinPal merchant ID (optional, Enter to disable online gateway): " ZARINPAL_MERCHANT_ID <&3
+if [[ -n "$ZARINPAL_MERCHANT_ID" && ! "$ZARINPAL_MERCHANT_ID" =~ ^[A-Za-z0-9_-]{8,80}$ ]]; then die "Invalid ZarinPal merchant ID format."; fi
 ZARINPAL_SANDBOX=0
 if [[ -n "$ZARINPAL_MERCHANT_ID" ]]; then
   read -r -p "Use ZarinPal sandbox? [y/N]: " SANDBOX_ANSWER <&3
   [[ "$SANDBOX_ANSWER" =~ ^[Yy]$ ]] && ZARINPAL_SANDBOX=1
 fi
 read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN <&3
+if [[ -n "$BOT_TOKEN" && ! "$BOT_TOKEN" =~ ^[0-9]{5,}:[A-Za-z0-9_-]{20,}$ ]]; then die "Invalid Telegram bot token format."; fi
 ADMIN_IDS=""
 if [[ -n "$BOT_TOKEN" ]]; then
   read -r -p "Telegram numeric administrator IDs (comma-separated): " ADMIN_IDS <&3
@@ -58,7 +60,7 @@ echo
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp iptables iptables-persistent
+apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp iptables iptables-persistent
 
 WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 [[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
@@ -217,10 +219,10 @@ echo "Panel URL:       https://$DOMAIN/"
 echo "Admin username:  $ADMIN_USER"
 echo "Admin password:  $ADMIN_PASSWORD"
 echo "Server IPv4:     $SERVER_IP"
-echo "IPsec PSK:       $IPSEC_PSK"
+echo "IPsec PSK:       configured (not displayed; keep the value you entered securely)"
 echo "Online gateway:  $([[ -n "$ZARINPAL_MERCHANT_ID" ]] && echo "ZarinPal configured" || echo "disabled (no merchant ID)")"
 echo "L2TP subnet:     192.168.42.0/24"
 echo "Egress interface: $WAN_IF"
 echo "Log file:        $LOG"
-echo "Save the admin password and your IPsec PSK securely; the PSK is not echoed or recoverable from the installer output."
+echo "Save the admin password and the IPsec PSK you entered securely. The PSK is never printed or written to the install log."
 echo "==========================================================="
