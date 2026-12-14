@@ -167,6 +167,7 @@ async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_caption(caption=f"خطا: {exc}")
         return
     try:
+        sales_engine.approve_manual(DB, order_id)
         result = privileged_client.request("fulfill", order_id=order_id)
         with sales_engine.connect(DB) as conn:
             row = conn.execute("""SELECT cu.telegram_id FROM orders o
