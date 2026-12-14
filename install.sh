@@ -52,6 +52,9 @@ if [[ -n "$BOT_TOKEN" ]]; then
   read -r -p "Telegram numeric administrator IDs (comma-separated): " ADMIN_IDS <&3
   [[ "$ADMIN_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "Valid numeric Telegram administrator IDs are required."
 fi
+read -r -s -p "L2TP/IPsec pre-shared key (IPsec PSK, any length; avoid line breaks): " IPSEC_PSK <&3
+echo
+[[ -n "$IPSEC_PSK" ]] || die "IPsec PSK cannot be empty."
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
@@ -80,7 +83,6 @@ python3 -m venv "$APP_DIR/.venv"
 
 SESSION_SECRET=$(openssl rand -hex 48)
 ADMIN_PASSWORD=$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)
-IPSEC_PSK=$(openssl rand -hex 32)
 cat > /etc/multi-x/multi-x.env <<EOF
 MULTIX_SESSION_SECRET=$SESSION_SECRET
 MULTIX_ADMIN_USER=$ADMIN_USER
@@ -116,7 +118,9 @@ conn L2TP-PSK
     rekey=no
     auto=add
 EOF
-printf ': PSK "%s"\n' "$IPSEC_PSK" > /etc/ipsec.secrets
+IPSEC_PSK_ESCAPED=$(printf '%s' "$IPSEC_PSK" | sed 's/\\\\/\\\\\\\\/g; s/"/\\\\"/g')
+printf ': PSK "%s"\n' "$IPSEC_PSK_ESCAPED" > /etc/ipsec.secrets
+unset IPSEC_PSK IPSEC_PSK_ESCAPED
 chmod 600 /etc/ipsec.secrets
 
 install -d -m 0755 /etc/xl2tpd
@@ -218,5 +222,5 @@ echo "Online gateway:  $([[ -n "$ZARINPAL_MERCHANT_ID" ]] && echo "ZarinPal conf
 echo "L2TP subnet:     192.168.42.0/24"
 echo "Egress interface: $WAN_IF"
 echo "Log file:        $LOG"
-echo "Save the admin password and IPsec PSK now; they will not be displayed again."
+echo "Save the admin password and your IPsec PSK securely; the PSK is not echoed or recoverable from the installer output."
 echo "==========================================================="
