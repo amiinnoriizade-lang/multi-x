@@ -60,6 +60,12 @@ class PanelTests(unittest.TestCase):
             "username": "admin", "password": "a-new-password-456"
         })
         self.assertEqual(login.status_code, 200, login.text)
+        token = login.json()["csrf_token"]
+        restore = self.client.post("/api/auth/password", headers={"X-CSRF-Token": token}, json={
+            "current_password": "a-new-password-456",
+            "new_password": "initial-password-123"
+        })
+        self.assertEqual(restore.status_code, 200, restore.text)
 
     def test_audit_endpoint(self):
         response = self.client.get("/api/audit")
