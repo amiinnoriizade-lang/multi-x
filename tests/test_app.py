@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 _TMP = tempfile.TemporaryDirectory()
 os.environ["MULTIX_SESSION_SECRET"] = "test-secret-" + ("x" * 48)
@@ -9,6 +10,10 @@ os.environ["MULTIX_DB"] = str(Path(_TMP.name) / "test.sqlite3")
 os.environ["MULTIX_COOKIE_SECURE"] = "0"
 os.environ["MULTIX_ADMIN_USER"] = "admin"
 os.environ["MULTIX_ADMIN_PASSWORD"] = "initial-password-123"
+os.environ["MULTIX_CHAP_SECRETS"] = str(Path(_TMP.name) / "chap-secrets")
+os.environ["MULTIX_ONLINE_DIR"] = str(Path(_TMP.name) / "online")
+Path(os.environ["MULTIX_CHAP_SECRETS"]).write_text("# test CHAP file\\n")
+Path(os.environ["MULTIX_ONLINE_DIR"]).mkdir()
 
 from fastapi.testclient import TestClient
 import app
@@ -66,6 +71,25 @@ class PanelTests(unittest.TestCase):
             "new_password": "initial-password-123"
         })
         self.assertEqual(restore.status_code, 200, restore.text)
+
+    def test_l2tp_account_api_lifecycle(self):
+        with patch.object(app, "require_linux_root", lambda: None):
+            created = self.client.post("/api/vpn/accounts", headers=self.headers(), json={
+                "username": "api_customer", "quota_bytes": 5000000
+            })
+            self.assertEqual(created.status_code, 200, created.text)
+            first_password = created.json()["credentials"]["password"]
+            listed = self.client.get("/api/vpn/accounts")
+            self.assertTrue(any(x["username"] == "api_customer" for x in listed.json()["accounts"]))
+            disabled = self.client.post("/api/vpn/accounts/api_customer/enabled",
+                headers=self.headers(), json={"enabled": False})
+            self.assertEqual(disabled.status_code, 200, disabled.text)
+            enabled = self.client.post("/api/vpn/accounts/api_customer/enabled",
+                headers=self.headers(), json={"enabled": True})
+            self.assertEqual(enabled.status_code, 200, enabled.text)
+            self.assertNotEqual(first_password, enabled.json()["password"])
+            deleted = self.client.delete("/api/vpn/accounts/api_customer", headers=self.headers())
+            self.assertEqual(deleted.status_code, 200, deleted.text)
 
     def test_audit_endpoint(self):
         response = self.client.get("/api/audit")
