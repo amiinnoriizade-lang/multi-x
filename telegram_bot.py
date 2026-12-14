@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime
 import logging
 import os
 import secrets
@@ -198,6 +199,44 @@ async def my_orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines))
 
 
+async def my_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    with sales_engine.connect(DB) as conn:
+        customer = conn.execute("SELECT id FROM customers WHERE telegram_id=?", (user_id,)).fetchone()
+    if not customer:
+        await update.message.reply_text("حسابی برای شما ثبت نشده است. ابتدا /start را بزنید.")
+        return
+    try:
+        accounts = sales_engine.customer_accounts(DB, customer["id"])
+    except Exception:
+        log.exception("could not load customer account status")
+        await update.message.reply_text("فعلاً دریافت وضعیت سرویس ممکن نیست. کمی بعد دوباره تلاش کنید.")
+        return
+    if not accounts:
+        await update.message.reply_text("هنوز سرویس تحویل‌شده‌ای برای شما ثبت نشده است.")
+        return
+    lines = ["وضعیت سرویس‌های شما:"]
+    for account in accounts:
+        online = int(account["online_sessions"]) > 0
+        status = "فعال" if account["enabled"] else "غیرفعال"
+        status += " · آنلاین" if online else " · آفلاین"
+        expiry = ("بدون تاریخ انقضا" if account["expires_at"] is None else
+                  datetime.fromtimestamp(account["expires_at"]).strftime("%Y-%m-%d %H:%M"))
+        quota = ("نامحدود" if account["quota_bytes"] is None else
+                 f'{account["used_bytes"] / 1024**3:.2f} / {account["quota_bytes"] / 1024**3:.2f} GB')
+        lines.extend([
+            "",
+            f'سفارش #{account["order_id"]} · {account["username"]}',
+            f"وضعیت: {status}",
+            f"انقضا: {expiry}",
+            f"مصرف: {quota}",
+        ])
+        if account["remote_ips"]:
+            lines.append(f'IP اتصال: {account["remote_ips"]}')
+    lines.append("\nبرای مشاهده سفارش‌ها: /myorders")
+    await update.message.reply_text("\n".join(lines))
+
+
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("pending_order", None)
     await update.message.reply_text("ارسال رسید لغو شد. سفارش قبلی همچنان در وضعیت خودش باقی می‌ماند.")
@@ -216,6 +255,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("myorders", my_orders))
+    app.add_handler(CommandHandler("myaccount", my_account))
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CallbackQueryHandler(choose_plan, pattern=r"^plan:"))
     app.add_handler(CallbackQueryHandler(choose_payment, pattern=r"^pay:"))
