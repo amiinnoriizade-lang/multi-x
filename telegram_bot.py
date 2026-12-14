@@ -64,12 +64,13 @@ async def choose_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(f"امکان ثبت سفارش نیست: {exc}")
         return
     context.user_data["pending_order"] = order["id"]
+    card_number, card_holder, bank_name = card_details()
     details = (
         f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
         f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
-        f'شماره کارت: {CARD_NUMBER or "هنوز توسط مدیر تنظیم نشده"}\n'
-        f'به نام: {CARD_HOLDER or "—"}\n'
-        f'بانک: {BANK_NAME or "—"}\n\n'
+        f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
+        f'به نام: {card_holder or "—"}\n'
+        f'بانک: {bank_name or "—"}\n\n'
         "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید. سفارش تا بررسی مدیر معلق می‌ماند."
     )
     await query.edit_message_text(details)
@@ -110,9 +111,10 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 InlineKeyboardButton("تأیید و تحویل", callback_data=f"approve:{order_id}"),
                 InlineKeyboardButton("رد رسید", callback_data=f"reject:{order_id}")
             ]])
-            await context.bot.send_photo(chat_id=admin_id, photo=path.open("rb"),
-                caption=f"رسید سفارش {order_id} · مشتری {update.effective_user.id}",
-                reply_markup=keyboard)
+            with path.open("rb") as photo_file:
+                await context.bot.send_photo(chat_id=admin_id, photo=photo_file,
+                    caption=f"رسید سفارش {order_id} · مشتری {update.effective_user.id}",
+                    reply_markup=keyboard)
         except Exception:
             log.exception("could not notify admin %s", admin_id)
 
