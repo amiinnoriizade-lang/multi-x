@@ -1,16 +1,16 @@
 import base64
 import hashlib
 import hmac
-import html
 import json
 import os
 import secrets
 import sqlite3
 import time
 from pathlib import Path
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 APP_DIR = Path(__file__).resolve().parent
@@ -19,21 +19,24 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 COOKIE_NAME = "multix_session"
 SESSION_TTL = 8 * 60 * 60
 SECRET = os.environ.get("MULTIX_SESSION_SECRET", "")
+COOKIE_SECURE = os.environ.get("MULTIX_COOKIE_SECURE", "1") == "1"
 if len(SECRET) < 32:
     raise RuntimeError("MULTIX_SESSION_SECRET must be set to at least 32 characters")
 
-app = FastAPI(title="MULTI-X", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="MULTI-X", version="0.2.0", docs_url=None, redoc_url=None)
 
 
 def db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=15000")
     return conn
 
 
-def password_hash(password: str, salt: bytes | None = None) -> str:
+def password_hash(password: str, salt: Optional[bytes] = None) -> str:
     salt = salt or secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
     return base64.urlsafe_b64encode(salt).decode().rstrip("=") + "$" + base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
@@ -42,7 +45,7 @@ def password_verify(password: str, encoded: str) -> bool:
         salt_part, digest_part = encoded.split("$", 1)
         salt = base64.urlsafe_b64decode(salt_part + "=" * (-len(salt_part) % 4))
         expected = base64.urlsafe_b64decode(digest_part + "=" * (-len(digest_part) % 4))
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 310_000)
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False
@@ -60,18 +63,27 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             actor TEXT NOT NULL,
             action TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL
         )""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS app_meta (
-            key TEXT PRIMARY KEY, value TEXT NOT NULL
+        conn.execute("""CREATE TABLE IF NOT EXISTS app_settings (
+            key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL
         )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            identity TEXT NOT NULL, attempted_at INTEGER NOT NULL, succeeded INTEGER NOT NULL
+        )""")
+        # Migrate databases created by the first foundation version.
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(audit_events)")}
+        if "details" not in cols:
+            conn.execute("ALTER TABLE audit_events ADD COLUMN details TEXT NOT NULL DEFAULT ''")
         username = os.environ.get("MULTIX_ADMIN_USER", "").strip()
         password = os.environ.get("MULTIX_ADMIN_PASSWORD", "")
         if username and password and not conn.execute("SELECT 1 FROM admins LIMIT 1").fetchone():
             conn.execute("INSERT INTO admins(username,password_hash,created_at) VALUES(?,?,?)",
                          (username, password_hash(password), int(time.time())))
-            conn.execute("INSERT INTO audit_events(actor,action,created_at) VALUES(?,?,?)",
-                         (username, "initial_admin_created", int(time.time())))
+            conn.execute("INSERT INTO audit_events(actor,action,details,created_at) VALUES(?,?,?,?)",
+                         (username, "initial_admin_created", "Bootstrap administrator created", int(time.time())))
 
 
 @app.on_event("startup")
@@ -86,7 +98,7 @@ def sign(payload: dict) -> str:
     return raw + "." + sig
 
 
-def current_admin(request: Request):
+def read_session(request: Request):
     token = request.cookies.get(COOKIE_NAME, "")
     try:
         raw, sig = token.split(".", 1)
@@ -97,12 +109,42 @@ def current_admin(request: Request):
         if payload.get("exp", 0) < int(time.time()):
             raise ValueError("expired")
         with db() as conn:
-            row = conn.execute("SELECT username FROM admins WHERE id=?", (payload.get("sub"),)).fetchone()
+            row = conn.execute("SELECT id,username FROM admins WHERE id=?", (payload.get("sub"),)).fetchone()
         if not row:
             raise ValueError("admin")
-        return row["username"]
+        return row, payload
     except Exception:
-        raise HTTPException(status_code=401, detail="Authentication required")
+        raise HTTPException(status_code=401, detail="نشست معتبر نیست؛ دوباره وارد شوید")
+
+
+def current_admin(request: Request):
+    return read_session(request)[0]["username"]
+
+
+def require_csrf(request: Request):
+    _, payload = read_session(request)
+    supplied = request.headers.get("x-csrf-token", "")
+    expected = str(payload.get("csrf", ""))
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="درخواست نامعتبر است؛ صفحه را تازه‌سازی کنید")
+
+
+def audit(actor: str, action: str, details: str = ""):
+    with db() as conn:
+        conn.execute("INSERT INTO audit_events(actor,action,details,created_at) VALUES(?,?,?,?)",
+                     (actor, action, details[:500], int(time.time())))
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    return response
 
 
 class LoginInput(BaseModel):
@@ -110,41 +152,127 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class PasswordInput(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
+class SettingsInput(BaseModel):
+    panel_title: str = Field(default="MULTI-X", min_length=1, max_length=80)
+    support_contact: str = Field(default="", max_length=160)
+    timezone: str = Field(default="Asia/Tehran", min_length=1, max_length=80)
+
+
+def check_login_limit(identity: str):
+    now = int(time.time())
+    with db() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS n FROM login_attempts WHERE identity=? AND attempted_at>?",
+            (identity, now - 900)
+        ).fetchone()["n"]
+    if count >= 10:
+        raise HTTPException(status_code=429, detail="تلاش‌های ورود بیش از حد است؛ ۱۵ دقیقه بعد تلاش کنید")
+
+
+def record_login(identity: str, succeeded: bool):
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("INSERT INTO login_attempts(identity,attempted_at,succeeded) VALUES(?,?,?)",
+                     (identity, now, 1 if succeeded else 0))
+        conn.execute("DELETE FROM login_attempts WHERE attempted_at<?", (now - 86400,))
+
+
 @app.post("/api/auth/login")
-def login(data: LoginInput, response: Response):
+def login(data: LoginInput, request: Request, response: Response):
+    identity = (request.client.host if request.client else "unknown") + ":" + data.username.strip().lower()
+    check_login_limit(identity)
     with db() as conn:
         row = conn.execute("SELECT id,username,password_hash FROM admins WHERE username=?",
                            (data.username.strip(),)).fetchone()
-        if not row or not password_verify(data.password, row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Invalid username or password")
-        now = int(time.time())
-        token = sign({"sub": row["id"], "iat": now, "exp": now + SESSION_TTL})
-        conn.execute("INSERT INTO audit_events(actor,action,created_at) VALUES(?,?,?)",
-                     (row["username"], "admin_login", now))
-    response.set_cookie(COOKIE_NAME, token, httponly=True, secure=os.environ.get("MULTIX_COOKIE_SECURE", "1") == "1",
+    valid = bool(row and password_verify(data.password, row["password_hash"]))
+    record_login(identity, valid)
+    if not valid:
+        raise HTTPException(status_code=401, detail="نام کاربری یا رمز عبور اشتباه است")
+    now = int(time.time())
+    csrf = secrets.token_urlsafe(32)
+    token = sign({"sub": row["id"], "iat": now, "exp": now + SESSION_TTL, "csrf": csrf})
+    audit(row["username"], "admin_login", "Successful administrator login")
+    response.set_cookie(COOKIE_NAME, token, httponly=True, secure=COOKIE_SECURE,
                         samesite="strict", max_age=SESSION_TTL, path="/")
-    return {"ok": True, "username": row["username"]}
+    return {"ok": True, "username": row["username"], "csrf_token": csrf}
 
 
 @app.post("/api/auth/logout")
-def logout(response: Response):
-    response.delete_cookie(COOKIE_NAME, path="/", httponly=True, samesite="strict")
+def logout(request: Request, response: Response):
+    require_csrf(request)
+    actor = current_admin(request)
+    audit(actor, "admin_logout")
+    response.delete_cookie(COOKIE_NAME, path="/", httponly=True, secure=COOKIE_SECURE, samesite="strict")
     return {"ok": True}
 
 
 @app.get("/api/auth/me")
 def me(request: Request):
-    return {"username": current_admin(request)}
+    row, payload = read_session(request)
+    return {"username": row["username"], "csrf_token": payload["csrf"]}
 
 
 @app.get("/api/dashboard")
 def dashboard(request: Request):
     username = current_admin(request)
     with db() as conn:
-        events = conn.execute("SELECT action,created_at FROM audit_events ORDER BY id DESC LIMIT 8").fetchall()
+        events = conn.execute("SELECT action,details,created_at FROM audit_events ORDER BY id DESC LIMIT 8").fetchall()
     return {"product": "MULTI-X", "stage": "panel-foundation", "username": username,
             "accounts_total": None, "online_sessions": None, "traffic_bytes": None,
             "recent_events": [dict(x) for x in events]}
+
+
+@app.get("/api/settings")
+def get_settings(request: Request):
+    current_admin(request)
+    with db() as conn:
+        values = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM app_settings")}
+    return {"panel_title": values.get("panel_title", "MULTI-X"),
+            "support_contact": values.get("support_contact", ""),
+            "timezone": values.get("timezone", "Asia/Tehran")}
+
+
+@app.put("/api/settings")
+def put_settings(data: SettingsInput, request: Request):
+    require_csrf(request)
+    actor = current_admin(request)
+    now = int(time.time())
+    with db() as conn:
+        for key, value in data.model_dump().items():
+            conn.execute("""INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at""",
+                (key, value.strip(), now))
+    audit(actor, "settings_updated", "Panel settings updated")
+    return {"ok": True}
+
+
+@app.post("/api/auth/password")
+def change_password(data: PasswordInput, request: Request):
+    require_csrf(request)
+    row, _ = read_session(request)
+    with db() as conn:
+        admin = conn.execute("SELECT password_hash FROM admins WHERE id=?", (row["id"],)).fetchone()
+        if not password_verify(data.current_password, admin["password_hash"]):
+            raise HTTPException(status_code=400, detail="رمز فعلی صحیح نیست")
+        conn.execute("UPDATE admins SET password_hash=? WHERE id=?",
+                     (password_hash(data.new_password), row["id"]))
+    audit(row["username"], "admin_password_changed", "Administrator password changed")
+    return {"ok": True}
+
+
+@app.get("/api/audit")
+def get_audit(request: Request, limit: int = 50):
+    current_admin(request)
+    limit = max(1, min(limit, 200))
+    with db() as conn:
+        rows = conn.execute("SELECT actor,action,details,created_at FROM audit_events ORDER BY id DESC LIMIT ?",
+                            (limit,)).fetchall()
+    return {"events": [dict(r) for r in rows]}
 
 
 PAGE = r"""<!doctype html>
@@ -152,27 +280,43 @@ PAGE = r"""<!doctype html>
 <title>MULTI-X</title><style>
 :root{color-scheme:dark;--bg:#090909;--panel:#151515;--gold:#d8b45a;--muted:#a9a39a;--line:#393126}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#302414 0,transparent 38%),var(--bg);color:#f5f0e5;font-family:Tahoma,Arial,sans-serif;min-height:100vh}
-main{max-width:1120px;margin:auto;padding:32px 20px}.brand{color:var(--gold);font-size:30px;font-weight:800;letter-spacing:2px}.sub{color:var(--muted);margin:8px 0 28px}
-.panel{background:linear-gradient(145deg,#1b1a17,#111);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 18px 60px #0008}
-.login{max-width:430px;margin:9vh auto}.field{display:block;width:100%;margin:12px 0;padding:14px;border:1px solid #55472e;border-radius:10px;background:#0d0d0d;color:#fff;font-size:15px}
-button{border:0;border-radius:10px;background:linear-gradient(100deg,#a77b27,var(--gold));color:#17120a;padding:13px 20px;font-weight:800;cursor:pointer;width:100%}
-.err{color:#ff8585;min-height:24px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin:20px 0}
-.metric{border:1px solid var(--line);border-radius:14px;padding:20px;background:#111}.metric b{display:block;color:var(--gold);font-size:24px;margin-top:12px}
+main{max-width:1220px;margin:auto;padding:28px 18px}.brand{color:var(--gold);font-size:30px;font-weight:800;letter-spacing:2px}.sub{color:var(--muted);margin:8px 0 25px}
+.panel{background:linear-gradient(145deg,#1b1a17,#111);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 60px #0008}
+.login{max-width:430px;margin:9vh auto}.field{display:block;width:100%;margin:12px 0;padding:13px;border:1px solid #55472e;border-radius:10px;background:#0d0d0d;color:#fff;font-size:15px}
+button{border:0;border-radius:10px;background:linear-gradient(100deg,#a77b27,var(--gold));color:#17120a;padding:12px 18px;font-weight:800;cursor:pointer}
+.err{color:#ff8585;min-height:24px}.muted{color:var(--muted)}.shell{display:grid;grid-template-columns:230px 1fr;gap:18px}
+nav{display:flex;flex-direction:column;gap:8px}nav button{background:#211e18;color:#eee;border:1px solid var(--line);text-align:right}nav button.active{border-color:var(--gold);color:var(--gold)}
+.content{min-width:0}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:16px 0}
+.metric{border:1px solid var(--line);border-radius:14px;padding:18px;background:#111}.metric b{display:block;color:var(--gold);font-size:20px;margin-top:12px}
 .tag{display:inline-block;border:1px solid #70582c;color:var(--gold);padding:6px 10px;border-radius:20px;font-size:12px}
-small{color:var(--muted)}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.logout{width:auto;background:#29251d;color:#eee;border:1px solid var(--line)}.note{line-height:2;color:#c9c1b2}
-</style></head><body><main><div class="brand">MULTI-X</div><div class="sub">مدیریت مستقل سرویس VPN</div>
-<section id="login" class="panel login"><h2>ورود مدیر</h2><form id="form"><input class="field" name="username" autocomplete="username" placeholder="نام کاربری" required><input class="field" name="password" type="password" autocomplete="current-password" placeholder="رمز عبور" required><button>ورود امن</button></form><div id="error" class="err"></div></section>
-<section id="dashboard" hidden><div class="top"><div><h2>داشبورد مدیریت</h2><small id="welcome"></small></div><span class="tag">مرحله ۱ · هسته پنل</span><button class="logout" id="logout">خروج</button></div>
-<div class="grid"><div class="metric">کل اکانت‌ها<b>در مرحله بعد</b></div><div class="metric">اتصالات آنلاین<b>در مرحله بعد</b></div><div class="metric">مصرف ترافیک<b>در مرحله بعد</b></div></div>
-<div class="panel"><h3>وضعیت توسعه</h3><p class="note">هسته ورود مدیر و نشست امن فعال است. مرحله بعد، اتصال موتور واقعی L2TP و مدیریت اکانت‌هاست. تا قبل از پیاده‌سازی، هیچ آمار یا وضعیت ساختگی نمایش داده نمی‌شود.</p></div></section>
-</main><script>
-const login=document.querySelector('#login'),dash=document.querySelector('#dashboard'),err=document.querySelector('#error');
-async function api(url,opts={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...opts});if(!r.ok)throw new Error((await r.json().catch(()=>({detail:'خطا'}))).detail||'خطا');return r.json()}
-function show(user){login.hidden=true;dash.hidden=false;document.querySelector('#welcome').textContent='خوش آمدید، '+user}
-document.querySelector('#form').addEventListener('submit',async e=>{e.preventDefault();err.textContent='';const f=new FormData(e.target);try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:f.get('username'),password:f.get('password')})});show(d.username)}catch(x){err.textContent=x.message}});
-document.querySelector('#logout').addEventListener('click',async()=>{await api('/api/auth/logout',{method:'POST'});dash.hidden=true;login.hidden=false});
-api('/api/auth/me').then(d=>show(d.username)).catch(()=>{});
+.logout{background:#29251d;color:#eee;border:1px solid var(--line)}.note{line-height:2;color:#c9c1b2}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row .field{margin:6px 0}section[hidden]{display:none!important}
+table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}
+@media(max-width:760px){.shell{grid-template-columns:1fr}nav{display:grid;grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}}
+</style></head><body><main><div class="brand">MULTI-X</div><div class="sub">سامانه مستقل مدیریت سرویس VPN</div>
+<section id="login" class="panel login"><h2>ورود مدیر</h2><form id="form"><input class="field" name="username" autocomplete="username" placeholder="نام کاربری" required><input class="field" name="password" type="password" autocomplete="current-password" placeholder="رمز عبور" required><button style="width:100%">ورود امن</button></form><div id="error" class="err"></div></section>
+<section id="app" hidden><div class="top"><div><h2>پنل مدیریت</h2><small id="welcome" class="muted"></small></div><span class="tag">مرحله ۱ · پنل مدیریت</span><button class="logout" id="logout">خروج</button></div>
+<div class="shell"><nav><button data-page="overview" class="active">نمای کلی</button><button data-page="settings">تنظیمات پنل</button><button data-page="audit">گزارش فعالیت</button><button data-page="security">امنیت حساب</button></nav>
+<div class="content">
+<section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b>در مرحله بعد</b></div><div class="metric">اتصالات آنلاین<b>در مرحله بعد</b></div><div class="metric">مصرف ترافیک<b>در مرحله بعد</b></div></div><p class="note">هسته ورود مدیر، نشست امضاشده، محدودسازی تلاش ورود، تنظیمات و گزارش فعالیت آماده‌سازی شده‌اند. آمار VPN تا اتصال موتور واقعی نمایش داده نمی‌شود.</p></section>
+<section id="page-settings" class="panel" hidden><h3>تنظیمات پنل</h3><form id="settings-form"><label>عنوان پنل<input class="field" name="panel_title" maxlength="80"></label><label>راه ارتباطی پشتیبانی<input class="field" name="support_contact" maxlength="160" placeholder="آیدی یا راه ارتباطی"></label><label>منطقه زمانی<input class="field" name="timezone" maxlength="80"></label><button>ذخیره تنظیمات</button></form><div id="settings-msg" class="err"></div></section>
+<section id="page-audit" class="panel" hidden><h3>گزارش فعالیت مدیر</h3><div id="audit-list" class="muted">در حال بارگذاری…</div></section>
+<section id="page-security" class="panel" hidden><h3>تغییر رمز مدیر</h3><form id="password-form"><input class="field" name="current_password" type="password" autocomplete="current-password" placeholder="رمز فعلی" required><input class="field" name="new_password" type="password" minlength="12" autocomplete="new-password" placeholder="رمز جدید (حداقل ۱۲ کاراکتر)" required><button>تغییر رمز</button></form><div id="password-msg" class="err"></div></section>
+</div></div></section></main><script>
+let csrf='';const $=s=>document.querySelector(s),login=$('#login'),app=$('#app');
+async function api(url,opts={}){const headers={'Content-Type':'application/json',...(opts.headers||{})};if(csrf)headers['X-CSRF-Token']=csrf;const r=await fetch(url,{credentials:'same-origin',headers,...opts});const d=await r.json().catch(()=>({detail:'پاسخ نامعتبر سرور'}));if(!r.ok)throw new Error(d.detail||'خطا');return d}
+function show(user,token){csrf=token;login.hidden=true;app.hidden=false;$('#welcome').textContent='خوش آمدید، '+user}
+function formObj(form){return Object.fromEntries(new FormData(form).entries())}
+async function loadSettings(){const d=await api('/api/settings');for(const [k,v] of Object.entries(d))$('#settings-form').elements[k].value=v}
+async function loadAudit(){const d=await api('/api/audit');$('#audit-list').innerHTML='<table><thead><tr><th>مدیر</th><th>عملیات</th><th>جزئیات</th><th>زمان</th></tr></thead><tbody>'+d.events.map(x=>'<tr><td>'+esc(x.actor)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.details||'')+'</td><td>'+new Date(x.created_at*1000).toLocaleString('fa-IR')+'</td></tr>').join('')+'</tbody></table>'}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',async()=>{document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.content>section').forEach(x=>x.hidden=x.id!=='page-'+b.dataset.page);if(b.dataset.page==='settings')await loadSettings();if(b.dataset.page==='audit')await loadAudit()}));
+$('#form').addEventListener('submit',async e=>{e.preventDefault();$('#error').textContent='';try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify(formObj(e.target))});show(d.username,d.csrf_token)}catch(x){$('#error').textContent=x.message}});
+$('#settings-form').addEventListener('submit',async e=>{e.preventDefault();$('#settings-msg').textContent='';try{await api('/api/settings',{method:'PUT',body:JSON.stringify(formObj(e.target))});$('#settings-msg').textContent='تنظیمات ذخیره شد'}catch(x){$('#settings-msg').textContent=x.message}});
+$('#password-form').addEventListener('submit',async e=>{e.preventDefault();$('#password-msg').textContent='';try{await api('/api/auth/password',{method:'POST',body:JSON.stringify(formObj(e.target))});e.target.reset();$('#password-msg').textContent='رمز عبور تغییر کرد'}catch(x){$('#password-msg').textContent=x.message}});
+$('#logout').addEventListener('click',async()=>{try{await api('/api/auth/logout',{method:'POST'});}finally{csrf='';app.hidden=true;login.hidden=false}});
+api('/api/auth/me').then(d=>show(d.username,d.csrf_token)).catch(()=>{});
 </script></body></html>"""
 
 
