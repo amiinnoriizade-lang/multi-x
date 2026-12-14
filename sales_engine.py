@@ -174,6 +174,12 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
     if not verified:
         raise SalesError("Gateway payment has not been verified server-side")
     with connect(db_path) as c:
+        existing = c.execute("SELECT order_id FROM payment_events WHERE provider=? AND event_id=?",
+                             (provider, event_id)).fetchone()
+        if existing:
+            if existing["order_id"] == order_id:
+                return {"order_id": order_id, "status": "paid", "duplicate_event": True}
+            raise SalesError("Payment event was already used for another order")
         order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
         if not order or order["payment_method"] != "gateway" or order["status"] != "pending":
             raise SalesError("Order is not awaiting gateway payment")
@@ -181,11 +187,7 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
             c.execute("INSERT INTO payment_events(provider,event_id,order_id,received_at) VALUES(?,?,?,?)",
                       (provider, event_id, order_id, int(time.time())))
         except sqlite3.IntegrityError:
-            existing = c.execute("SELECT order_id FROM payment_events WHERE provider=? AND event_id=?",
-                                 (provider, event_id)).fetchone()
-            if existing and existing["order_id"] == order_id:
-                return {"order_id": order_id, "status": "paid", "duplicate_event": True}
-            raise SalesError("Payment event was already used for another order")
+            raise SalesError("Payment event was already processed")
         c.execute("UPDATE orders SET status='paid',gateway_payment_id=?,updated_at=? WHERE id=?",
                   (event_id, int(time.time()), order_id))
     return {"order_id": order_id, "status": "paid", "duplicate_event": False}
