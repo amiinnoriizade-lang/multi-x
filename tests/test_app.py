@@ -45,7 +45,7 @@ class PanelTests(unittest.TestCase):
         chap = os.environ["MULTIX_CHAP_SECRETS"]
         if action == "create":
             return l2tp_engine.create_account(app.DB_PATH, chap, app.SECRET,
-                args["username"], args.get("expires_at"), args.get("quota_bytes"))
+                args["username"], args.get("expires_at"), args.get("quota_bytes"), args.get("password"))
         if action == "enabled":
             result = l2tp_engine.set_enabled(app.DB_PATH, chap, app.SECRET,
                 args["username"], args["enabled"])
