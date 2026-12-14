@@ -11,7 +11,7 @@ EnvironmentFile=/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
 Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 Environment=MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
-ExecStart=/usr/bin/python3 /opt/multi-x/telegram_bot.py
+ExecStart=/opt/multi-x/.venv/bin/python /opt/multi-x/telegram_bot.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
