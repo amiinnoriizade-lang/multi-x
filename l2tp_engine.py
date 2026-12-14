@@ -319,22 +319,33 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
             (username, iface, remote_ip, now, counters[0], counters[1]))
     import grp
     p = Path(online_dir)
-    p.mkdir(parents=True, exist_ok=True)
-    try:
-        gid = grp.getgrnam("multix").gr_gid
-        os.chown(p, 0, gid)
-        os.chmod(p, 0o750)
-    except KeyError:
-        os.chmod(p, 0o700)
     temp = p / (iface + ".tmp")
     target = p / iface
-    temp.write_text(json.dumps({"username": username, "remote_ip": remote_ip or "unknown", "iface": iface, "connected_at": stamp}, ensure_ascii=False) + "\n", encoding="utf-8")
     try:
-        os.chown(temp, 0, grp.getgrnam("multix").gr_gid)
-        os.chmod(temp, 0o640)
-    except KeyError:
-        os.chmod(temp, 0o600)
-    os.replace(temp, target)
+        p.mkdir(parents=True, exist_ok=True)
+        try:
+            gid = grp.getgrnam("multix").gr_gid
+            os.chown(p, 0, gid)
+            os.chmod(p, 0o750)
+        except KeyError:
+            os.chmod(p, 0o700)
+        temp.write_text(json.dumps({"username": username, "remote_ip": remote_ip or "unknown", "iface": iface, "connected_at": stamp}, ensure_ascii=False) + "\n", encoding="utf-8")
+        try:
+            os.chown(temp, 0, grp.getgrnam("multix").gr_gid)
+            os.chmod(temp, 0o640)
+        except KeyError:
+            os.chmod(temp, 0o600)
+        os.replace(temp, target)
+    except Exception:
+        try:
+            temp.unlink()
+        except FileNotFoundError:
+            pass
+        with connect(db_path) as c:
+            c.execute("UPDATE vpn_sessions SET ended_at=? WHERE iface=? AND ended_at IS NULL",
+                      (int(time.time()), iface))
+        _terminate_pppd_iface(iface, pid_dir, proc_dir)
+        raise
 
 
 def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/class/net", pid_dir="/run", now=None):
