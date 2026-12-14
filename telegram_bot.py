@@ -18,9 +18,13 @@ TOKEN = os.environ.get("MULTIX_TELEGRAM_BOT_TOKEN", "")
 DB = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
 CHAP = os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets")
 RECEIPTS = Path(os.environ.get("MULTIX_RECEIPTS_DIR", "/var/lib/multi-x/receipts"))
-CARD_NUMBER = os.environ.get("MULTIX_CARD_NUMBER", "")
-CARD_HOLDER = os.environ.get("MULTIX_CARD_HOLDER", "")
-BANK_NAME = os.environ.get("MULTIX_BANK_NAME", "")
+def card_details():
+    with sales_engine.connect(DB) as conn:
+        values = {r["key"]: r["value"] for r in conn.execute(
+            "SELECT key,value FROM app_settings WHERE key IN ('card_number','card_holder','bank_name')")}
+    return (values.get("card_number", os.environ.get("MULTIX_CARD_NUMBER", "")),
+            values.get("card_holder", os.environ.get("MULTIX_CARD_HOLDER", "")),
+            values.get("bank_name", os.environ.get("MULTIX_BANK_NAME", "")))
 ADMIN_IDS = {int(x.strip()) for x in os.environ.get("MULTIX_TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
 
 
@@ -169,7 +173,8 @@ def main():
         raise SystemExit("MULTIX_TELEGRAM_BOT_TOKEN and MULTIX_SESSION_SECRET are required")
     if not ADMIN_IDS:
         raise SystemExit("Set MULTIX_TELEGRAM_ADMIN_IDS to one or more numeric admin IDs")
-    if not CARD_NUMBER or not CARD_HOLDER:
+    card_number, card_holder, _ = card_details()
+    if not card_number or not card_holder:
         log.warning("Card transfer details are not configured; bot will display missing details.")
     sales_engine.init_schema(DB)
     l2tp_engine.init_schema(DB)
