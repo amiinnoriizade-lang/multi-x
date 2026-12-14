@@ -2,7 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 import l2tp_engine
 import fulfillment
 
@@ -133,6 +133,38 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(approved.status_code, 200, approved.text)
             self.assertEqual(approved.json()["username"], f"mx{oid}")
             self.assertTrue(approved.json()["password"])
+
+    def test_zarinpal_checkout_callback_and_fulfillment(self):
+        plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
+            "name": "Gateway API test", "duration_days": 15, "quota_bytes": None,
+            "price_minor": 250000, "currency": "IRR"
+        })
+        customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
+            "display_name": "Gateway buyer", "telegram_id": "777001"
+        })
+        order = self.client.post("/api/sales/orders", headers=self.headers(), json={
+            "customer_id": customer.json()["customer"]["id"],
+            "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
+        })
+        oid = order.json()["order"]["id"]
+        with patch.dict(os.environ, {
+            "MULTIX_ZARINPAL_MERCHANT_ID": "merchant-test",
+            "MULTIX_PUBLIC_URL": "https://panel.example"
+        }), patch.object(app.gateway, "start_zarinpal", new=AsyncMock(return_value={
+            "order_id": oid, "authority": "A-app-test", "payment_url": "https://pay.example/A-app-test",
+            "amount_rials": 250000
+        })):
+            started = self.client.post(f"/api/sales/orders/{oid}/gateway/start", headers=self.headers())
+        self.assertEqual(started.status_code, 200, started.text)
+        sales_engine.save_gateway_authority(app.DB_PATH, oid, "A-app-test")
+        sales_engine.mark_gateway_paid(app.DB_PATH, oid, "zarinpal", "A-app-test", True, "ref-123")
+        with patch.object(app.gateway, "verify_zarinpal", new=AsyncMock(return_value={
+            "order_id": oid, "verified": True, "already_processed": True, "gateway_ref": "ref-123"
+        })), patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
+            callback = self.client.get("/api/payments/zarinpal/callback?Authority=A-app-test&Status=OK")
+        self.assertEqual(callback.status_code, 200, callback.text)
+        self.assertIn("پرداخت تأیید شد", callback.text)
+        self.assertIn(f"mx{oid}", callback.text)
 
     def test_audit_endpoint(self):
         response = self.client.get("/api/audit")
