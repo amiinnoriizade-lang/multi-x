@@ -97,6 +97,35 @@ class L2TPEngineTests(unittest.TestCase):
             ended = conn.execute("SELECT ended_at FROM vpn_sessions WHERE iface='ppp0'").fetchone()[0]
         self.assertIsNotNone(ended)
 
+    def test_counter_reset_does_not_freeze_accounting(self):
+        create_account(self.db, self.chap, "x" * 40, "reset_user")
+        iface = Path(self.tmp.name) / "sys" / "ppp7" / "statistics"
+        iface.mkdir(parents=True)
+        rx, tx = iface / "rx_bytes", iface / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "reset_user", "ppp7", sysfs_dir=sysfs)
+        rx.write_text("100")
+        tx.write_text("200")
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40, sysfs_dir=sysfs)
+        rx.write_text("5")
+        tx.write_text("7")
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40, sysfs_dir=sysfs)
+        self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 312)
+        session_down(self.db, str(self.online), "ppp7", sysfs_dir=sysfs)
+
+    def test_rejected_session_does_not_create_online_marker(self):
+        iface = Path(self.tmp.name) / "sys" / "ppp8" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        with self.assertRaises(L2TPError):
+            session_up(self.db, str(self.online), "unknown_user", "ppp8",
+                       sysfs_dir=str(Path(self.tmp.name) / "sys"),
+                       pid_dir=self.tmp.name, proc_dir=str(Path(self.tmp.name) / "proc"))
+        self.assertFalse((self.online / "ppp8").exists())
+
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
         result = online_accounts(self.online)
