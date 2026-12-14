@@ -47,6 +47,8 @@ class ZarinPalTests(unittest.TestCase):
 
     def test_non_success_gateway_verification_never_marks_paid(self):
         def handler(request):
+            if request.url.path.endswith("request.json"):
+                return httpx.Response(200, json={"data": {"code": 100, "authority": "A-test-123"}, "errors": []})
             return httpx.Response(200, json={"data": {"code": -9}, "errors": {"code": -9}})
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         async def run():
