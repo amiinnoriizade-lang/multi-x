@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 import l2tp_engine
 import sales_engine
 import fulfillment
+import privileged_client
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
@@ -402,15 +403,11 @@ def vpn_accounts(request: Request):
 @app.post("/api/vpn/accounts")
 def vpn_account_create(data: AccountCreateInput, request: Request):
     require_csrf(request)
-    require_linux_root()
-    chap_path, _ = l2tp_paths()
     try:
-        result = l2tp_engine.create_account(DB_PATH, chap_path, SECRET, data.username,
-                                            data.expires_at, data.quota_bytes)
-    except l2tp_engine.L2TPError as exc:
+        result = privileged_client.request("create", username=data.username,
+            expires_at=data.expires_at, quota_bytes=data.quota_bytes)
+    except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except OSError:
-        raise HTTPException(status_code=500, detail="Cannot safely update CHAP secrets; inspect file permissions")
     audit(current_admin(request), "vpn_account_created", data.username)
     return {"ok": True, "credentials": result,
             "warning": "Password is shown once. Save it now; MULTI-X stores only its verifier in the database."}
@@ -430,35 +427,24 @@ def vpn_account_renew(username: str, data: AccountRenewInput, request: Request):
 @app.post("/api/vpn/accounts/{username}/enabled")
 def vpn_account_enabled(username: str, data: AccountEnabledInput, request: Request):
     require_csrf(request)
-    require_linux_root()
-    chap_path, online_dir = l2tp_paths()
     try:
-        result = l2tp_engine.set_enabled(DB_PATH, chap_path, SECRET, username, data.enabled)
-        disconnected = []
-        if not data.enabled:
-            disconnected = l2tp_engine.disconnect_user(online_dir, username)
-    except l2tp_engine.L2TPError as exc:
+        result = privileged_client.request("enabled", username=username, enabled=data.enabled)
+    except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except OSError:
-        raise HTTPException(status_code=500, detail="Cannot safely update or disconnect this account")
     audit(current_admin(request), "vpn_account_enabled" if data.enabled else "vpn_account_disabled", username)
-    return {"ok": True, "password": result["password"], "disconnected_interfaces": disconnected}
+    return {"ok": True, "password": result["password"],
+            "disconnected_interfaces": result["disconnected_interfaces"]}
 
 
 @app.delete("/api/vpn/accounts/{username}")
 def vpn_account_delete(username: str, request: Request):
     require_csrf(request)
-    require_linux_root()
-    chap_path, online_dir = l2tp_paths()
     try:
-        disconnected = l2tp_engine.disconnect_user(online_dir, username)
-        result = l2tp_engine.delete_account(DB_PATH, chap_path, username)
-    except l2tp_engine.L2TPError as exc:
+        result = privileged_client.request("delete", username=username)
+    except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except OSError:
-        raise HTTPException(status_code=500, detail="Cannot safely remove this account")
     audit(current_admin(request), "vpn_account_deleted", username)
-    return {"ok": True, **result, "disconnected_interfaces": disconnected}
+    return {"ok": True, **result}
 
 
 class PlanInput(BaseModel):
@@ -588,13 +574,10 @@ def sales_receipt_view(order_id: int, request: Request):
 @app.post("/api/sales/orders/{order_id}/approve")
 def sales_order_approve(order_id: int, request: Request):
     require_csrf(request)
-    require_linux_root()
     try:
-        result = fulfillment.fulfill_paid_order(DB_PATH, l2tp_paths()[0], SECRET, order_id)
-    except (sales_engine.SalesError, l2tp_engine.L2TPError) as exc:
+        result = privileged_client.request("fulfill", order_id=order_id)
+    except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except OSError:
-        raise HTTPException(status_code=500, detail="Payment approved but VPN account provisioning failed; retry after checking CHAP file")
     audit(current_admin(request), "sales_order_fulfilled", str(order_id))
     return {"ok": True, **result,
             "warning": "Save these credentials now; the password is shown once."}
