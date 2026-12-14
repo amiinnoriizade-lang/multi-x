@@ -4,15 +4,18 @@ Standalone L2TP account management and VPN sales platform.
 
 ## Current implementation status
 
-**Stage 1 — admin panel foundation: started.**
+**Stages 1–3 — development foundations implemented; clean-server acceptance testing remains pending.**
 
 The repository now contains an initial FastAPI application (app.py) with:
 - A responsive Persian RTL black-and-gold login/dashboard interface.
 - Admin login backed by PBKDF2-HMAC-SHA256 password hashes.
 - Signed, HttpOnly, SameSite=Strict session cookies.
-- SQLite storage for administrators and audit events.
+- SQLite storage for administrators, audit events, L2TP accounts, and PPP sessions.
 - Authenticated dashboard API and a health endpoint.
-- No fake account/session/traffic figures: those remain unavailable until the L2TP engine is implemented.
+- L2TP account API and Persian management screen are present: create, list, renew, enable/disable, delete.
+- The account adapter writes only its requested CHAP entry and preserves unrelated lines; account passwords are shown once and only a verifier is stored in the MULTI-X database.
+- PPP up/down hook scripts and a systemd accounting worker are included. The worker samples per-interface sysfs byte counters, stores per-session totals, and disables expired or exhausted accounts.
+- These L2TP components have automated unit/API tests, but are not yet installed or validated against a live strongSwan/xl2tpd/pppd host. No installer is provided yet.
 
 This is an initial code foundation, not a finished or production-ready panel. It has not yet passed a full install, browser, security, or VPS test. No installer is provided yet.
 
