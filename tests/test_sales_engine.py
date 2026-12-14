@@ -27,7 +27,7 @@ class SalesEngineTests(unittest.TestCase):
             approve_manual(self.db, order["id"])
         attach_receipt(self.db, order["id"], "/private/receipt.png", "a" * 64)
         paid = approve_manual(self.db, order["id"])
-        self.assertEqual(paid["status"], "review")
+        self.assertEqual(paid["status"], "paid")
         claim_fulfillment(self.db, order["id"])
         result = mark_fulfilled(self.db, order["id"], "mx123")
         self.assertEqual(result["status"], "fulfilled")
