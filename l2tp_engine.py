@@ -179,7 +179,7 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
         password = None
         if enabled:
             password = make_password()
-            _replace_managed_entry(chap_path, username, f'{username} l2tp-server "{password}" *')
+            _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
             digest = password_digest(password, secret)
         else:
             _replace_managed_entry(chap_path, username, None)
