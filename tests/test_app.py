@@ -3,6 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import l2tp_engine
+import fulfillment
 
 _TMP = tempfile.TemporaryDirectory()
 os.environ["MULTIX_SESSION_SECRET"] = "test-secret-" + ("x" * 48)
@@ -37,6 +39,21 @@ class PanelTests(unittest.TestCase):
 
     def headers(self):
         return {"X-CSRF-Token": self.csrf}
+
+    def fake_engine(self, action, **args):
+        chap = os.environ["MULTIX_CHAP_SECRETS"]
+        if action == "create":
+            return l2tp_engine.create_account(app.DB_PATH, chap, app.SECRET,
+                args["username"], args.get("expires_at"), args.get("quota_bytes"))
+        if action == "enabled":
+            result = l2tp_engine.set_enabled(app.DB_PATH, chap, app.SECRET,
+                args["username"], args["enabled"])
+            return {"password": result["password"], "disconnected_interfaces": []}
+        if action == "delete":
+            return l2tp_engine.delete_account(app.DB_PATH, chap, args["username"])
+        if action == "fulfill":
+            return fulfillment.fulfill_paid_order(app.DB_PATH, chap, app.SECRET, args["order_id"])
+        raise AssertionError(action)
 
     def test_health_and_login_session(self):
         self.assertEqual(self.client.get("/health").json()["status"], "ok")
