@@ -110,7 +110,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(deleted.status_code, 200, deleted.text)
 
     def test_sales_manual_payment_and_fulfillment_api(self):
-        with patch.object(app, "require_linux_root", lambda: None):
+        with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
                 "name": "30 days test", "duration_days": 30, "quota_bytes": 1000000,
                 "price_minor": 250000, "currency": "IRR"
