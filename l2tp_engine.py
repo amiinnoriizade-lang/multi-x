@@ -7,12 +7,13 @@ import fcntl
 import os
 import re
 import secrets
+import shlex
 import sqlite3
 import tempfile
 import time
 from pathlib import Path
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{2,48}$")
+USERNAME_RE = re.compile(r"^[^\\s\\x00-\\x1f\\x7f]+$")
 PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-"
 
 
@@ -92,6 +93,20 @@ def _write_lines_atomic(path, lines):
             os.unlink(temp_name)
 
 
+def _secrets_field(value):
+    if not isinstance(value, str) or not value or any(ch in value for ch in "\x00\r\n"):
+        raise L2TPError("Username and password must be non-empty single-line values")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _entry_username(line):
+    try:
+        fields = shlex.split(line, comments=True, posix=True)
+        return fields[0] if fields else None
+    except ValueError:
+        return None
+
+
 def _replace_managed_entry(path, username, line_or_none):
     lock_path = str(path) + ".multix.lock"
     Path(lock_path).parent.mkdir(parents=True, exist_ok=True)
@@ -100,13 +115,13 @@ def _replace_managed_entry(path, username, line_or_none):
         lines = _read_lines(path)
         matches = [i for i, line in enumerate(lines)
                    if line.strip() and not line.lstrip().startswith("#")
-                   and line.split()[0] == username]
+                   and _entry_username(line) == username]
         if len(matches) > 1:
             raise L2TPError("Duplicate username entries exist in CHAP secrets; manual review required")
         if line_or_none is None:
             lines = [line for line in lines if not (
                 line.strip() and not line.lstrip().startswith("#")
-                and line.split()[0] == username)]
+                and _entry_username(line) == username)]
         elif matches:
             lines[matches[0]] = line_or_none
         else:
@@ -121,23 +136,26 @@ def list_accounts(db_path):
         return [dict(r) for r in rows]
 
 
-def create_account(db_path, chap_path, secret, username, expires_at=None, quota_bytes=None):
+def create_account(db_path, chap_path, secret, username, expires_at=None, quota_bytes=None, password=None):
     if not USERNAME_RE.fullmatch(username or ""):
-        raise L2TPError("Username must be 2-48 characters: letters, digits, dot, underscore or hyphen")
+        raise L2TPError("Username cannot contain whitespace or control characters")
+    _secrets_field(username)
+    if password is not None:
+        _secrets_field(password)
     now = int(time.time())
     if expires_at is not None and expires_at <= now:
         raise L2TPError("Expiry must be in the future")
     if quota_bytes is not None and quota_bytes <= 0:
         raise L2TPError("Quota must be positive")
-    password = make_password()
+    password = password if password is not None else make_password()
     with connect(db_path) as c:
         if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
             raise L2TPError("Username already exists")
         existing = [x for x in _read_lines(chap_path)
-                    if x.strip() and not x.lstrip().startswith("#") and x.split()[0] == username]
+                    if x.strip() and not x.lstrip().startswith("#") and _entry_username(x) == username]
         if existing:
             raise L2TPError("Username already exists in CHAP secrets and is not owned by MULTI-X")
-        _replace_managed_entry(chap_path, username, f'{username} l2tp-server "{password}" *')
+        _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
         try:
             c.execute("""INSERT INTO vpn_accounts(username,password_hash,expires_at,quota_bytes,
                 created_at,updated_at) VALUES(?,?,?,?,?,?)""",
