@@ -68,6 +68,17 @@ class PanelTests(unittest.TestCase):
         self.assertIn("o.status==='paid'", app.PAGE)
         self.assertIn("تلاش مجدد برای تحویل", app.PAGE)
 
+    def test_successful_logins_do_not_trigger_failed_login_lockout(self):
+        identity = "198.51.100.77:admin"
+        for _ in range(12):
+            app.record_login(identity, True)
+        app.check_login_limit(identity)
+        for _ in range(10):
+            app.record_login(identity, False)
+        with self.assertRaises(Exception) as caught:
+            app.check_login_limit(identity)
+        self.assertEqual(getattr(caught.exception, "status_code", None), 429)
+
     def test_health_and_login_session(self):
         self.assertEqual(self.client.get("/health").json()["status"], "ok")
         me = self.client.get("/api/auth/me")
