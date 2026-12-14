@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch, AsyncMock
 import l2tp_engine
 import fulfillment
+import sales_engine
 
 _TMP = tempfile.TemporaryDirectory()
 os.environ["MULTIX_SESSION_SECRET"] = "test-secret-" + ("x" * 48)
