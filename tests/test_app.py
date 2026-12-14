@@ -232,6 +232,31 @@ class PanelTests(unittest.TestCase):
         self.assertIn("پرداخت تأیید شد", callback.text)
         self.assertIn(f"mx{oid}", callback.text)
 
+    def test_sales_summary_requires_admin_session(self):
+        self.client.cookies.clear()
+        response = self.client.get("/api/sales/summary")
+        self.assertEqual(response.status_code, 401)
+
+    def test_customer_account_status_api_shows_online_usage_without_secrets(self):
+        customer = sales_engine.upsert_customer(app.DB_PATH, "998877", "statusbuyer", "Status Buyer")
+        plan = sales_engine.create_plan(app.DB_PATH, "Status plan", 30, 10_000_000, 250000, "IRR")
+        order = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "gateway")
+        sales_engine.mark_gateway_paid(app.DB_PATH, order["id"], "test", "status-api-event", True)
+        username = "mxstatusapi"
+        l2tp_engine.create_account(app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
+            username, 2_000_000_000, 10_000_000, "password-not-returned")
+        with sales_engine.connect(app.DB_PATH) as conn:
+            conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                (order["id"], username, 1))
+            conn.execute("INSERT INTO vpn_sessions(username,iface,remote_ip,started_at) VALUES(?,?,?,?)",
+                (username, "ppp88", "198.51.100.88", 1))
+        response = self.client.get(f"/api/sales/customers/{customer['id']}/accounts")
+        self.assertEqual(response.status_code, 200, response.text)
+        account = response.json()["accounts"][0]
+        self.assertEqual(account["username"], username)
+        self.assertEqual(account["online_sessions"], 1)
+        self.assertNotIn("password_hash", account)
+
     def test_audit_endpoint(self):
         response = self.client.get("/api/audit")
         self.assertEqual(response.status_code, 200)
