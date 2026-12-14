@@ -109,6 +109,9 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("سفارشی در انتظار رسید ندارید. از /start بسته انتخاب کنید.")
         return
     photo = update.message.photo[-1]
+    if photo.file_size and photo.file_size > 5 * 1024 * 1024:
+        await update.message.reply_text("حجم رسید نباید بیشتر از ۵ مگابایت باشد.")
+        return
     folder = RECEIPTS / str(order_id)
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(folder, 0o700)
@@ -118,6 +121,8 @@ async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await tg_file.download_to_drive(custom_path=str(path))
         os.chmod(path, 0o600)
         raw = path.read_bytes()
+        if not raw or len(raw) > 5 * 1024 * 1024:
+            raise ValueError("Receipt image exceeds the 5 MB limit")
         if not raw.startswith(b"\xff\xd8\xff"):
             raise ValueError("Telegram image was not JPEG")
         digest = hashlib.sha256(raw).hexdigest()
