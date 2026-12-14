@@ -1,6 +1,7 @@
 [Unit]
 Description=MULTI-X PPP traffic accounting and quota enforcement
-After=network-online.target xl2tpd.service
+After=network-online.target xl2tpd.service multi-x-engine.service
+Requires=multi-x-engine.service
 Wants=network-online.target
 
 [Service]
