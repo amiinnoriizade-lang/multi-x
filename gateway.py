@@ -27,6 +27,11 @@ async def start_zarinpal(db_path, order_id, merchant_id, callback_url, sandbox=F
     if not order or order["payment_method"] != "gateway" or order["status"] != "pending":
         raise GatewayError("Order is not awaiting online payment")
     amount = amount_in_rials(order["amount_minor"], order["currency"])
+    pay_host = "https://sandbox.zarinpal.com" if sandbox else "https://www.zarinpal.com"
+    if order.get("gateway_authority"):
+        return {"order_id": order_id, "authority": order["gateway_authority"],
+                "payment_url": f"{pay_host}/pg/StartPay/{order['gateway_authority']}",
+                "amount_rials": amount}
     endpoint = ("https://sandbox.zarinpal.com/pg/v4/payment/request.json" if sandbox
                 else "https://api.zarinpal.com/pg/v4/payment/request.json")
     body = {
@@ -54,7 +59,6 @@ async def start_zarinpal(db_path, order_id, merchant_id, callback_url, sandbox=F
         raise GatewayError(f"ZarinPal rejected payment request (code {errors.get('code', data.get('code', 'unknown'))})")
     authority = str(data["authority"])
     sales_engine.save_gateway_authority(db_path, order_id, authority)
-    pay_host = "https://sandbox.zarinpal.com" if sandbox else "https://www.zarinpal.com"
     return {"order_id": order_id, "authority": authority,
             "payment_url": f"{pay_host}/pg/StartPay/{authority}", "amount_rials": amount}
 
