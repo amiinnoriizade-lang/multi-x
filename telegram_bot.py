@@ -58,10 +58,10 @@ async def choose_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     plan_id = int(query.data.split(":", 1)[1])
     context.user_data["selected_plan"] = plan_id
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("کارت‌به‌کارت", callback_data=f"pay:card:{plan_id}")],
-        [InlineKeyboardButton("درگاه آنلاین", callback_data=f"pay:gateway:{plan_id}")]
-    ])
+    buttons = [[InlineKeyboardButton("کارت‌به‌کارت", callback_data=f"pay:card:{plan_id}")]]
+    if os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID"):
+        buttons.append([InlineKeyboardButton("درگاه آنلاین", callback_data=f"pay:gateway:{plan_id}")])
+    keyboard = InlineKeyboardMarkup(buttons)
     await query.edit_message_text("روش پرداخت را انتخاب کنید:", reply_markup=keyboard)
 
 
@@ -90,6 +90,8 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             merchant = os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID", "")
             public_url = os.environ.get("MULTIX_PUBLIC_URL", "").rstrip("/")
+            if not public_url.startswith("https://"):
+                raise gateway.GatewayError("آدرس HTTPS پنل تنظیم نشده است")
             result = await gateway.start_zarinpal(DB, order["id"], merchant,
                 public_url + "/api/payments/zarinpal/callback",
                 sandbox=os.environ.get("MULTIX_ZARINPAL_SANDBOX", "0") == "1")
