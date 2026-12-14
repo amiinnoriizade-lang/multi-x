@@ -32,6 +32,9 @@ class PanelTests(unittest.TestCase):
 
     def setUp(self):
         self.client.cookies.clear()
+        # Each test gets an isolated login-rate-limit window.
+        with app.db() as conn:
+            conn.execute("DELETE FROM login_attempts")
         response = self.client.post("/api/auth/login", json={
             "username": "admin", "password": "initial-password-123"
         })
