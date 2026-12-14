@@ -156,12 +156,12 @@ sysctl --system
 for rule in \
   "-p udp --dport 500 -m comment --comment MULTI-X -j ACCEPT" \
   "-p udp --dport 4500 -m comment --comment MULTI-X -j ACCEPT" \
-  "-p udp --dport 1701 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 80 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 443 -m comment --comment MULTI-X -j ACCEPT"; do
   # shellcheck disable=SC2086
   iptables -C INPUT $rule 2>/dev/null || iptables -I INPUT 1 $rule
 done
+iptables -C INPUT -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I INPUT 1 -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment --comment MULTI-X -j ACCEPT
 iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT
 iptables -C FORWARD -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT
 iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
