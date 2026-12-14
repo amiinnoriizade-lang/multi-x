@@ -1,0 +1,33 @@
+[Unit]
+Description=MULTI-X privileged VPN operations engine
+After=network.target
+Before=multi-x-web.service multi-x-bot.service
+
+[Service]
+Type=simple
+User=root
+Group=multix
+UMask=0007
+WorkingDirectory=/opt/multi-x
+EnvironmentFile=/etc/multi-x/multi-x.env
+Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
+Environment=MULTIX_ONLINE_DIR=/run/l2tp-online
+Environment=MULTIX_ENGINE_SOCKET=/run/multi-x/engine.sock
+RuntimeDirectory=multi-x
+RuntimeDirectoryMode=0770
+RuntimeDirectoryPreserve=yes
+ExecStart=/opt/multi-x/.venv/bin/python /opt/multi-x/privileged_engine.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/multi-x /run/l2tp-online /run
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
