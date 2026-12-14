@@ -5,6 +5,7 @@ from pathlib import Path
 from l2tp_engine import (
     L2TPError, create_account, delete_account, init_schema, list_accounts,
     online_accounts, renew_account, set_enabled, session_up, poll_accounting, session_down,
+    _terminate_pppd_iface,
 )
 
 
@@ -125,6 +126,23 @@ class L2TPEngineTests(unittest.TestCase):
                        sysfs_dir=str(Path(self.tmp.name) / "sys"),
                        pid_dir=self.tmp.name, proc_dir=str(Path(self.tmp.name) / "proc"))
         self.assertFalse((self.online / "ppp8").exists())
+
+    def test_pppd_termination_verifies_process_arguments(self):
+        pid_dir = Path(self.tmp.name) / "run"
+        proc_dir = Path(self.tmp.name) / "proc"
+        pid_dir.mkdir()
+        (proc_dir / "4321").mkdir(parents=True)
+        (pid_dir / "ppp9.pid").write_text("4321")
+        cmdline = proc_dir / "4321" / "cmdline"
+        cmdline.write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        from unittest.mock import patch
+        with patch("l2tp_engine.os.kill") as kill:
+            self.assertTrue(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
+            kill.assert_called_once()
+        cmdline.write_bytes(b"not-pppd\\x00")
+        with patch("l2tp_engine.os.kill") as kill:
+            self.assertFalse(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
+            kill.assert_not_called()
 
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
