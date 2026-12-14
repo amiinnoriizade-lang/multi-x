@@ -56,6 +56,10 @@ class PanelTests(unittest.TestCase):
             return fulfillment.fulfill_paid_order(app.DB_PATH, chap, app.SECRET, args["order_id"])
         raise AssertionError(action)
 
+    def test_paid_orders_show_fulfillment_retry_action(self):
+        self.assertIn("o.status==='paid'", app.PAGE)
+        self.assertIn("تلاش مجدد برای تحویل", app.PAGE)
+
     def test_health_and_login_session(self):
         self.assertEqual(self.client.get("/health").json()["status"], "ok")
         me = self.client.get("/api/auth/me")
