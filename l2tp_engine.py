@@ -339,7 +339,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     except Exception:
         try:
             temp.unlink()
-        except FileNotFoundError:
+        except OSError:
             pass
         with connect(db_path) as c:
             c.execute("UPDATE vpn_sessions SET ended_at=? WHERE iface=? AND ended_at IS NULL",
