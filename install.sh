@@ -38,6 +38,12 @@ read -r -p "Panel administrator username [admin]: " ADMIN_USER
 for port in 80 443; do
   ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
 done
+read -r -p "ZarinPal merchant ID (optional, Enter to disable online gateway): " ZARINPAL_MERCHANT_ID
+ZARINPAL_SANDBOX=0
+if [[ -n "$ZARINPAL_MERCHANT_ID" ]]; then
+  read -r -p "Use ZarinPal sandbox? [y/N]: " SANDBOX_ANSWER
+  [[ "$SANDBOX_ANSWER" =~ ^[Yy]$ ]] && ZARINPAL_SANDBOX=1
+fi
 read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN
 ADMIN_IDS=""
 if [[ -n "$BOT_TOKEN" ]]; then
@@ -81,6 +87,9 @@ MULTIX_DB=/var/lib/multi-x/multix.sqlite3
 MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 MULTIX_ONLINE_DIR=/run/l2tp-online
 MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
+MULTIX_PUBLIC_URL=https://$DOMAIN
+MULTIX_ZARINPAL_MERCHANT_ID=$ZARINPAL_MERCHANT_ID
+MULTIX_ZARINPAL_SANDBOX=$ZARINPAL_SANDBOX
 MULTIX_TELEGRAM_BOT_TOKEN=$BOT_TOKEN
 MULTIX_TELEGRAM_ADMIN_IDS=$ADMIN_IDS
 EOF
@@ -203,6 +212,7 @@ echo "Admin username:  $ADMIN_USER"
 echo "Admin password:  $ADMIN_PASSWORD"
 echo "Server IPv4:     $SERVER_IP"
 echo "IPsec PSK:       $IPSEC_PSK"
+echo "Online gateway:  $([[ -n "$ZARINPAL_MERCHANT_ID" ]] && echo "ZarinPal configured" || echo "disabled (no merchant ID)")"
 echo "L2TP subnet:     192.168.42.0/24"
 echo "Egress interface: $WAN_IF"
 echo "Log file:        $LOG"
