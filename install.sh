@@ -5,6 +5,8 @@ LOG=/var/log/multi-x-install.log
 mkdir -p /var/log
 touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
+[[ -r /dev/tty ]] || die "Run this installer from an interactive terminal."
+exec 3</dev/tty
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
 
@@ -28,26 +30,26 @@ for port in 500 4500 1701; do
 done
 
 echo "MULTI-X clean-server installer"
-read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN
+read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN <&3
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" == *.* ]] || die "A valid fully-qualified domain is required."
-read -r -p "Let's Encrypt email: " EMAIL
+read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
-read -r -p "Panel administrator username [admin]: " ADMIN_USER
+read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
 [[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
 for port in 80 443; do
   ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
 done
-read -r -p "ZarinPal merchant ID (optional, Enter to disable online gateway): " ZARINPAL_MERCHANT_ID
+read -r -p "ZarinPal merchant ID (optional, Enter to disable online gateway): " ZARINPAL_MERCHANT_ID <&3
 ZARINPAL_SANDBOX=0
 if [[ -n "$ZARINPAL_MERCHANT_ID" ]]; then
-  read -r -p "Use ZarinPal sandbox? [y/N]: " SANDBOX_ANSWER
+  read -r -p "Use ZarinPal sandbox? [y/N]: " SANDBOX_ANSWER <&3
   [[ "$SANDBOX_ANSWER" =~ ^[Yy]$ ]] && ZARINPAL_SANDBOX=1
 fi
-read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN
+read -r -p "Telegram bot token (optional, Enter to skip): " BOT_TOKEN <&3
 ADMIN_IDS=""
 if [[ -n "$BOT_TOKEN" ]]; then
-  read -r -p "Telegram numeric administrator IDs (comma-separated): " ADMIN_IDS
+  read -r -p "Telegram numeric administrator IDs (comma-separated): " ADMIN_IDS <&3
   [[ "$ADMIN_IDS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "Valid numeric Telegram administrator IDs are required."
 fi
 
