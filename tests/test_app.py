@@ -151,6 +151,28 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(unlimited.status_code, 200, unlimited.text)
         self.assertIsNone(unlimited.json()["quota_bytes"])
 
+    def test_fulfillment_retry_repairs_expired_disabled_partial_account(self):
+        plan = sales_engine.create_plan(app.DB_PATH, "Retry plan", 20, 2 * 1024**3, 250000, "IRR")
+        customer = sales_engine.upsert_customer(app.DB_PATH, display_name="Retry customer")
+        order = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "card_transfer")
+        sales_engine.attach_receipt(app.DB_PATH, order["id"], "/tmp/test-receipt.jpg", "a" * 64)
+        username = f"mx{order['id']}"
+        chap = os.environ["MULTIX_CHAP_SECRETS"]
+        l2tp_engine.create_account(app.DB_PATH, chap, app.SECRET, username, quota_bytes=100)
+        l2tp_engine.set_enabled(app.DB_PATH, chap, app.SECRET, username, False)
+        with __import__("sqlite3").connect(app.DB_PATH) as conn:
+            conn.execute("UPDATE vpn_accounts SET expires_at=1,used_bytes=100 WHERE username=?", (username,))
+        result = fulfillment.fulfill_paid_order(app.DB_PATH, chap, app.SECRET, order["id"],
+                                                 os.environ["MULTIX_ONLINE_DIR"])
+        self.assertEqual(result["username"], username)
+        self.assertTrue(result["password"])
+        account = next(x for x in l2tp_engine.list_accounts(app.DB_PATH) if x["username"] == username)
+        self.assertTrue(account["enabled"])
+        self.assertEqual(account["quota_bytes"], 2 * 1024**3)
+        self.assertEqual(account["used_bytes"], 0)
+        self.assertGreater(account["expires_at"], int(__import__("time").time()))
+        self.assertEqual(sales_engine.get_order(app.DB_PATH, order["id"])["status"], "fulfilled")
+
     def test_sales_manual_payment_and_fulfillment_api(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
