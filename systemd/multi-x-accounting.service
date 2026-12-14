@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
+UMask=0007
 EnvironmentFile=-/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
 Environment=MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
