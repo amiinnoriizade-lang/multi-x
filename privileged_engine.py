@@ -39,7 +39,7 @@ def dispatch(data):
         order_id = data.get("order_id")
         if not isinstance(order_id, int) or order_id < 1:
             raise ValueError("Invalid order ID")
-        return fulfillment.fulfill_paid_order(DB, CHAP, SECRET, order_id)
+        return fulfillment.fulfill_paid_order(DB, CHAP, SECRET, order_id, ONLINE)
     raise ValueError("Unsupported privileged action")
 
 
