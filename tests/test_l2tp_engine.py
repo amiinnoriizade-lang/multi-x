@@ -138,6 +138,26 @@ class L2TPEngineTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(ended, 1234567890)
 
+    def test_transient_counter_read_error_keeps_existing_session_open(self):
+        create_account(self.db, self.chap, "x" * 40, "read_error_user")
+        iface_root = Path(self.tmp.name) / "sys" / "ppp12"
+        stats = iface_root / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "read_error_user", "ppp12", sysfs_dir=sysfs)
+
+        (stats / "rx_bytes").unlink()
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                        sysfs_dir=sysfs, now=1234567890)
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp12'"
+            ).fetchone()[0]
+        self.assertIsNone(ended)
+        self.assertTrue((self.online / "ppp12").exists())
+
     def test_rejected_session_does_not_create_online_marker(self):
         iface = Path(self.tmp.name) / "sys" / "ppp8" / "statistics"
         iface.mkdir(parents=True)
