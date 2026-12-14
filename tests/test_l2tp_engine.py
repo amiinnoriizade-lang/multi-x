@@ -4,7 +4,7 @@ from pathlib import Path
 
 from l2tp_engine import (
     L2TPError, create_account, delete_account, init_schema, list_accounts,
-    online_accounts, renew_account, set_enabled,
+    online_accounts, renew_account, set_enabled, session_up, poll_accounting, session_down,
 )
 
 
@@ -51,6 +51,26 @@ class L2TPEngineTests(unittest.TestCase):
         delete_account(self.db, self.chap, "customer_4")
         self.assertEqual(list_accounts(self.db), [])
         self.assertNotIn("customer_4", Path(self.chap).read_text())
+
+    def test_session_accounting_and_quota_enforcement(self):
+        create_account(self.db, self.chap, "x" * 40, "quota_user", quota_bytes=100)
+        iface = Path(self.tmp.name) / "sys" / "ppp0" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        sysfs = str(Path(self.tmp.name) / "sys")
+        session_up(self.db, str(self.online), "quota_user", "ppp0", "198.51.100.8", sysfs_dir=sysfs)
+        (iface / "rx_bytes").write_text("60")
+        (iface / "tx_bytes").write_text("50")
+        result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                                 sysfs_dir=sysfs, pid_dir=self.tmp.name)
+        self.assertEqual(result["disabled_accounts"], ["quota_user"])
+        self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 110)
+        self.assertNotIn("quota_user l2tp-server", Path(self.chap).read_text())
+        session_down(self.db, str(self.online), "ppp0", sysfs_dir=sysfs)
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute("SELECT ended_at FROM vpn_sessions WHERE iface='ppp0'").fetchone()[0]
+        self.assertIsNotNone(ended)
 
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
