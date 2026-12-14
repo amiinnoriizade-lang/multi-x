@@ -209,3 +209,22 @@ def online_accounts(online_dir):
         except OSError:
             continue
     return result
+
+def disconnect_user(online_dir, username, pid_dir="/run"):
+    """Terminate only PPPD processes mapped to this username by MULTI-X online hook data."""
+    import signal
+    stopped = []
+    for item in online_accounts(online_dir):
+        if item["username"] != username:
+            continue
+        pid_file = Path(pid_dir) / (item["iface"] + ".pid")
+        try:
+            pid = int(pid_file.read_text().strip())
+            cmdline = Path("/proc") .joinpath(str(pid), "cmdline").read_bytes().replace(b"\\x00", b" ").decode(errors="ignore")
+            if "pppd" not in cmdline or item["iface"] not in cmdline:
+                continue
+            os.kill(pid, signal.SIGTERM)
+            stopped.append(item["iface"])
+        except (OSError, ValueError, ProcessLookupError):
+            continue
+    return stopped
