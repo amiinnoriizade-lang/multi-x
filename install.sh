@@ -60,7 +60,12 @@ APP_DIR=/opt/multi-x
 [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; refusing to overwrite."
 git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
 cd "$APP_DIR"
-install -d -m 0700 /var/lib/multi-x /var/lib/multi-x/receipts /etc/multi-x /run/l2tp-online
+getent group multix >/dev/null 2>&1 || groupadd --system multix
+id multix >/dev/null 2>&1 || useradd --system --gid multix --no-create-home --shell /usr/sbin/nologin multix
+install -d -o root -g multix -m 2770 /var/lib/multi-x
+install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
+install -d -o root -g root -m 0700 /etc/multi-x
+install -d -o root -g multix -m 0750 /run/l2tp-online
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip
 "$APP_DIR/.venv/bin/pip" install -r requirements.txt
@@ -162,32 +167,10 @@ iptables -C FORWARD -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLIS
 iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
 netfilter-persistent save
 
-cat > /etc/systemd/system/multi-x-web.service <<'EOF'
-[Unit]
-Description=MULTI-X VPN administration web application
-After=network.target
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/opt/multi-x
-EnvironmentFile=/etc/multi-x/multi-x.env
-ExecStart=/opt/multi-x/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8765
-Restart=always
-RestartSec=3
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/var/lib/multi-x /etc/ppp/chap-secrets /run/l2tp-online /run
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-[Install]
-WantedBy=multi-user.target
-EOF
+install -m 0644 systemd/multi-x-engine.service /etc/systemd/system/multi-x-engine.service
+install -m 0644 systemd/multi-x-web.service /etc/systemd/system/multi-x-web.service
 install -m 0644 systemd/multi-x-accounting.service /etc/systemd/system/multi-x-accounting.service
 install -m 0644 systemd/multi-x-bot.service /etc/systemd/system/multi-x-bot.service
-
 cat > /etc/nginx/sites-available/multi-x <<EOF
 server {
     listen 80;
@@ -208,7 +191,7 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 
 systemctl daemon-reload
-systemctl enable --now strongswan-starter xl2tpd multi-x-accounting multi-x-web nginx
+systemctl enable --now strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-web nginx
 if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
