@@ -72,6 +72,8 @@ def init_schema(db_path):
             c.execute("ALTER TABLE orders ADD COLUMN gateway_authority TEXT")
         if "gateway_ref" not in order_cols:
             c.execute("ALTER TABLE orders ADD COLUMN gateway_ref TEXT")
+        if "fulfillment_started_at" not in order_cols:
+            c.execute("ALTER TABLE orders ADD COLUMN fulfillment_started_at INTEGER")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_authority ON orders(gateway_authority) WHERE gateway_authority IS NOT NULL")
 
 
@@ -200,10 +202,48 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified, gateway_r
     return {"order_id": order_id, "status": "paid", "duplicate_event": False}
 
 
+def claim_fulfillment(db_path, order_id, stale_after=300):
+    """Atomically reserve one order for a single fulfillment worker."""
+    now = int(time.time())
+    with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes
+            FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.id=?""",
+            (order_id,)).fetchone()
+        if not row:
+            raise SalesError("Order not found")
+        status = row["status"]
+        if status == "fulfilled":
+            raise SalesError("Order has already been fulfilled")
+        if status == "review" and row["payment_method"] == "card_transfer":
+            if not c.execute("SELECT 1 FROM payment_receipts WHERE order_id=?",
+                             (order_id,)).fetchone():
+                raise SalesError("A receipt is required before approval")
+        elif status == "paid":
+            pass
+        elif status == "fulfilling":
+            started = row["fulfillment_started_at"] or 0
+            if now - int(started) < max(1, int(stale_after)):
+                raise SalesError("Order fulfillment is already in progress")
+        else:
+            raise SalesError("Order is not verified and ready for fulfillment")
+        c.execute("""UPDATE orders SET status='fulfilling',
+            fulfillment_started_at=?,updated_at=? WHERE id=?""",
+            (now, now, order_id))
+        return dict(row)
+
+
+def release_fulfillment(db_path, order_id):
+    """Return a failed fulfillment claim to paid so it can be retried."""
+    with connect(db_path) as c:
+        c.execute("""UPDATE orders SET status='paid',fulfillment_started_at=NULL,updated_at=?
+            WHERE id=? AND status='fulfilling'""", (int(time.time()), order_id))
+
+
 def mark_fulfilled(db_path, order_id, vpn_username):
     with connect(db_path) as c:
         order = c.execute("SELECT status FROM orders WHERE id=?", (order_id,)).fetchone()
-        if not order or order["status"] not in {"paid", "fulfilled"}:
+        if not order or order["status"] not in {"paid", "fulfilling", "fulfilled"}:
             raise SalesError("Only paid orders can be fulfilled")
         existing = c.execute("SELECT vpn_username FROM order_fulfillments WHERE order_id=?", (order_id,)).fetchone()
         if existing:
@@ -212,7 +252,8 @@ def mark_fulfilled(db_path, order_id, vpn_username):
             return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
         c.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
                   (order_id, vpn_username, int(time.time())))
-        c.execute("UPDATE orders SET status='fulfilled',vpn_username=?,updated_at=? WHERE id=?",
+        c.execute("""UPDATE orders SET status='fulfilled',vpn_username=?,
+            fulfillment_started_at=NULL,updated_at=? WHERE id=?""",
                   (vpn_username, int(time.time()), order_id))
     return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
 
