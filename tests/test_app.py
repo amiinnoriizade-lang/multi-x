@@ -142,10 +142,11 @@ class PanelTests(unittest.TestCase):
         customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
             "display_name": "Gateway buyer", "telegram_id": "777001"
         })
-        order = self.client.post("/api/sales/orders", headers=self.headers(), json={
-            "customer_id": customer.json()["customer"]["id"],
-            "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
-        })
+        with patch.dict(os.environ, {"MULTIX_ZARINPAL_MERCHANT_ID": "merchant-test"}):
+            order = self.client.post("/api/sales/orders", headers=self.headers(), json={
+                "customer_id": customer.json()["customer"]["id"],
+                "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
+            })
         oid = order.json()["order"]["id"]
         with patch.dict(os.environ, {
             "MULTIX_ZARINPAL_MERCHANT_ID": "merchant-test",
