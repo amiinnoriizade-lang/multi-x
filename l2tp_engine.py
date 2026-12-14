@@ -48,8 +48,15 @@ def init_schema(db_path):
             started_at INTEGER NOT NULL,
             ended_at INTEGER,
             rx_bytes INTEGER NOT NULL DEFAULT 0,
-            tx_bytes INTEGER NOT NULL DEFAULT 0
+            tx_bytes INTEGER NOT NULL DEFAULT 0,
+            last_rx_bytes INTEGER NOT NULL DEFAULT 0,
+            last_tx_bytes INTEGER NOT NULL DEFAULT 0
         )""")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(vpn_sessions)")}
+        if "last_rx_bytes" not in cols:
+            c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_rx_bytes INTEGER NOT NULL DEFAULT 0")
+        if "last_tx_bytes" not in cols:
+            c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_tx_bytes INTEGER NOT NULL DEFAULT 0")
 
 
 def make_password(length=20):
@@ -228,3 +235,98 @@ def disconnect_user(online_dir, username, pid_dir="/run"):
         except (OSError, ValueError, ProcessLookupError):
             continue
     return stopped
+
+
+def _iface_counters(iface, sysfs_dir="/sys/class/net"):
+    if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+        raise L2TPError("Invalid PPP interface")
+    base = Path(sysfs_dir) / iface / "statistics"
+    try:
+        return (int((base / "rx_bytes").read_text().strip()),
+                int((base / "tx_bytes").read_text().strip()))
+    except (OSError, ValueError):
+        return None
+
+
+def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=None, sysfs_dir="/sys/class/net"):
+    if not USERNAME_RE.fullmatch(username or ""):
+        raise L2TPError("Invalid PPP peer name")
+    counters = _iface_counters(iface, sysfs_dir) or (0, 0)
+    now = int(time.time())
+    stamp = connected_at or time.strftime("%F %T", time.localtime(now))
+    with connect(db_path) as c:
+        account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
+                            (username,)).fetchone()
+        if not account or not account["enabled"]:
+            raise L2TPError("Account is missing or disabled")
+        if account["expires_at"] and account["expires_at"] <= now:
+            raise L2TPError("Account has expired")
+        if account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
+            raise L2TPError("Account quota is exhausted")
+        c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
+            rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)
+            ON CONFLICT(iface) DO UPDATE SET username=excluded.username,remote_ip=excluded.remote_ip,
+            started_at=excluded.started_at,ended_at=NULL,rx_bytes=0,tx_bytes=0,
+            last_rx_bytes=excluded.last_rx_bytes,last_tx_bytes=excluded.last_tx_bytes""",
+            (username, iface, remote_ip, now, counters[0], counters[1]))
+    p = Path(online_dir)
+    p.mkdir(parents=True, exist_ok=True)
+    os.chmod(p, 0o700)
+    temp = p / (iface + ".tmp")
+    target = p / iface
+    temp.write_text(f"{username} {remote_ip or 'unknown'} {iface} {stamp}\n", encoding="utf-8")
+    os.chmod(temp, 0o600)
+    os.replace(temp, target)
+
+
+def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/class/net", pid_dir="/run", now=None):
+    now = int(time.time()) if now is None else int(now)
+    updates = 0
+    with connect(db_path) as c:
+        sessions = c.execute("SELECT * FROM vpn_sessions WHERE ended_at IS NULL").fetchall()
+        for session in sessions:
+            counters = _iface_counters(session["iface"], sysfs_dir)
+            if counters is None:
+                continue
+            rx_delta = max(0, counters[0] - session["last_rx_bytes"])
+            tx_delta = max(0, counters[1] - session["last_tx_bytes"])
+            if rx_delta or tx_delta:
+                c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                    last_rx_bytes=?,last_tx_bytes=? WHERE id=?""",
+                    (rx_delta, tx_delta, counters[0], counters[1], session["id"]))
+                c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                          (rx_delta + tx_delta, now, session["username"]))
+                updates += 1
+        accounts = c.execute("SELECT username,enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE enabled=1").fetchall()
+    disabled = []
+    for account in accounts:
+        expired = bool(account["expires_at"] and account["expires_at"] <= now)
+        exhausted = bool(account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"])
+        if expired or exhausted:
+            set_enabled(db_path, chap_path, secret, account["username"], False)
+            disconnect_user(online_dir, account["username"], pid_dir=pid_dir)
+            disabled.append(account["username"])
+    return {"counter_updates": updates, "disabled_accounts": disabled}
+
+
+def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
+    if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+        return
+    counters = _iface_counters(iface, sysfs_dir)
+    with connect(db_path) as c:
+        row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
+        if row:
+            if counters is not None:
+                rx_delta = max(0, counters[0] - row["last_rx_bytes"])
+                tx_delta = max(0, counters[1] - row["last_tx_bytes"])
+                c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                    last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=?""",
+                    (rx_delta, tx_delta, counters[0], counters[1], int(time.time()), row["id"]))
+                c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                          (rx_delta + tx_delta, int(time.time()), row["username"]))
+            else:
+                c.execute("UPDATE vpn_sessions SET ended_at=? WHERE id=?", (int(time.time()), row["id"]))
+    try:
+        (Path(online_dir) / iface).unlink()
+    except FileNotFoundError:
+        pass
