@@ -7,6 +7,7 @@ touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+escape_ipsec_psk(){ printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 [[ -r /dev/tty ]] || die "Run this installer from an interactive terminal."
 exec 3</dev/tty
 
@@ -120,7 +121,7 @@ conn L2TP-PSK
     rekey=no
     auto=add
 EOF
-IPSEC_PSK_ESCAPED=$(printf '%s' "$IPSEC_PSK" | sed 's/\\/\\\\/g; s/"/\\"/g')
+IPSEC_PSK_ESCAPED=$(escape_ipsec_psk "$IPSEC_PSK")
 printf ': PSK "%s"\n' "$IPSEC_PSK_ESCAPED" > /etc/ipsec.secrets
 unset IPSEC_PSK IPSEC_PSK_ESCAPED
 chmod 600 /etc/ipsec.secrets
