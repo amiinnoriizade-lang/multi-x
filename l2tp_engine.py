@@ -269,13 +269,23 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
             started_at=excluded.started_at,ended_at=NULL,rx_bytes=0,tx_bytes=0,
             last_rx_bytes=excluded.last_rx_bytes,last_tx_bytes=excluded.last_tx_bytes""",
             (username, iface, remote_ip, now, counters[0], counters[1]))
+    import grp
     p = Path(online_dir)
     p.mkdir(parents=True, exist_ok=True)
-    os.chmod(p, 0o700)
+    try:
+        gid = grp.getgrnam("multix").gr_gid
+        os.chown(p, 0, gid)
+        os.chmod(p, 0o750)
+    except KeyError:
+        os.chmod(p, 0o700)
     temp = p / (iface + ".tmp")
     target = p / iface
     temp.write_text(f"{username} {remote_ip or 'unknown'} {iface} {stamp}\n", encoding="utf-8")
-    os.chmod(temp, 0o600)
+    try:
+        os.chown(temp, 0, grp.getgrnam("multix").gr_gid)
+        os.chmod(temp, 0o640)
+    except KeyError:
+        os.chmod(temp, 0o600)
     os.replace(temp, target)
 
 
