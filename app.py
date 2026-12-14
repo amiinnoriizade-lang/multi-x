@@ -224,8 +224,12 @@ def dashboard(request: Request):
     username = current_admin(request)
     with db() as conn:
         events = conn.execute("SELECT action,details,created_at FROM audit_events ORDER BY id DESC LIMIT 8").fetchall()
-    return {"product": "MULTI-X", "stage": "panel-foundation", "username": username,
-            "accounts_total": None, "online_sessions": None, "traffic_bytes": None,
+        total = conn.execute("SELECT COUNT(*) AS n FROM vpn_accounts").fetchone()["n"]
+        used = conn.execute("SELECT COALESCE(SUM(used_bytes),0) AS n FROM vpn_accounts").fetchone()["n"]
+    _, online_dir = l2tp_paths()
+    online = l2tp_engine.online_accounts(online_dir)
+    return {"product": "MULTI-X", "stage": "l2tp-accounting-foundation", "username": username,
+            "accounts_total": total, "online_sessions": len(online), "traffic_bytes": used,
             "recent_events": [dict(x) for x in events]}
 
 
@@ -301,7 +305,7 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;bor
 <section id="app" hidden><div class="top"><div><h2>پنل مدیریت</h2><small id="welcome" class="muted"></small></div><span class="tag">مرحله ۱ · پنل مدیریت</span><button class="logout" id="logout">خروج</button></div>
 <div class="shell"><nav><button data-page="overview" class="active">نمای کلی</button><button data-page="accounts">اکانت‌های L2TP</button><button data-page="settings">تنظیمات پنل</button><button data-page="audit">گزارش فعالیت</button><button data-page="security">امنیت حساب</button></nav>
 <div class="content">
-<section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b>در مرحله بعد</b></div><div class="metric">اتصالات آنلاین<b>در مرحله بعد</b></div><div class="metric">مصرف ترافیک<b>در مرحله بعد</b></div></div><p class="note">هسته ورود مدیر، نشست امضاشده، محدودسازی تلاش ورود، تنظیمات و گزارش فعالیت آماده‌سازی شده‌اند. آمار VPN تا اتصال موتور واقعی نمایش داده نمی‌شود.</p></section>
+<section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b id="metric-accounts">۰</b></div><div class="metric">نشست‌های آنلاین<b id="metric-online">۰</b></div><div class="metric">مصرف ثبت‌شده<b id="metric-traffic">۰ B</b></div></div><p class="note">هسته ورود مدیر، نشست امضاشده، محدودسازی تلاش ورود، تنظیمات و گزارش فعالیت آماده‌سازی شده‌اند. آمار VPN تا اتصال موتور واقعی نمایش داده نمی‌شود.</p></section>
 <section id="page-accounts" class="panel" hidden><h3>مدیریت اکانت‌های L2TP</h3><p class="note">ساخت و مدیریت حساب‌های CHAP. رمز فقط هنگام ساخت یا فعال‌سازی مجدد نمایش داده می‌شود.</p><form id="account-form"><div class="row"><input class="field" name="username" minlength="2" maxlength="48" placeholder="نام کاربری" required><input class="field" name="expiry_days" type="number" min="1" max="3650" placeholder="اعتبار به روز (خالی = بدون تاریخ)" ></div><input class="field" name="quota_gb" type="number" min="0.01" step="0.01" placeholder="حجم به GB (خالی = نامحدود)"><button>ساخت اکانت</button></form><div id="account-result" class="note"></div><div id="accounts-list" class="muted">برای مشاهده فهرست، این بخش را باز کنید.</div></section>
 <section id="page-settings" class="panel" hidden><h3>تنظیمات پنل</h3><form id="settings-form"><label>عنوان پنل<input class="field" name="panel_title" maxlength="80"></label><label>راه ارتباطی پشتیبانی<input class="field" name="support_contact" maxlength="160" placeholder="آیدی یا راه ارتباطی"></label><label>منطقه زمانی<input class="field" name="timezone" maxlength="80"></label><button>ذخیره تنظیمات</button></form><div id="settings-msg" class="err"></div></section>
 <section id="page-audit" class="panel" hidden><h3>گزارش فعالیت مدیر</h3><div id="audit-list" class="muted">در حال بارگذاری…</div></section>
@@ -309,8 +313,9 @@ table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;bor
 </div></div></section></main><script>
 let csrf='';const $=s=>document.querySelector(s),login=$('#login'),app=$('#app');
 async function api(url,opts={}){const headers={'Content-Type':'application/json',...(opts.headers||{})};if(csrf)headers['X-CSRF-Token']=csrf;const r=await fetch(url,{credentials:'same-origin',headers,...opts});const d=await r.json().catch(()=>({detail:'پاسخ نامعتبر سرور'}));if(!r.ok)throw new Error(d.detail||'خطا');return d}
-function show(user,token){csrf=token;login.hidden=true;app.hidden=false;$('#welcome').textContent='خوش آمدید، '+user}
+function show(user,token){csrf=token;login.hidden=true;app.hidden=false;$('#welcome').textContent='خوش آمدید، '+user;loadDashboard().catch(e=>console.warn(e))}
 function formObj(form){return Object.fromEntries(new FormData(form).entries())}
+async function loadDashboard(){const d=await api('/api/dashboard');$('#metric-accounts').textContent=Number(d.accounts_total).toLocaleString('fa-IR');$('#metric-online').textContent=Number(d.online_sessions).toLocaleString('fa-IR');const n=Number(d.traffic_bytes);const units=['B','KB','MB','GB','TB'];let v=n,i=0;while(v>=1024&&i<units.length-1){v/=1024;i++}$('#metric-traffic').textContent=v.toFixed(2)+' '+units[i]}
 async function loadAccounts(){const d=await api('/api/vpn/accounts');const rows=d.accounts;$('#accounts-list').innerHTML=rows.length?'<table><thead><tr><th>کاربر</th><th>وضعیت</th><th>مصرف</th><th>اعتبار</th><th>عملیات</th></tr></thead><tbody>'+rows.map(a=>'<tr><td>'+esc(a.username)+'</td><td>'+(a.enabled?'فعال':'غیرفعال')+' · '+(a.online?'آنلاین':'آفلاین')+'</td><td>'+((a.used_bytes/1073741824).toFixed(2))+' / '+(a.quota_bytes?((a.quota_bytes/1073741824).toFixed(2))+' GB':'نامحدود')+'</td><td>'+(a.expires_at?new Date(a.expires_at*1000).toLocaleDateString('fa-IR'):'نامحدود')+'</td><td><button data-act="toggle" data-user="'+esc(a.username)+'" data-enabled="'+(!a.enabled)+'">'+(a.enabled?'غیرفعال‌سازی':'فعال‌سازی')+'</button> <button data-act="renew" data-user="'+esc(a.username)+'">تمدید ۳۰ روز</button> <button data-act="delete" data-user="'+esc(a.username)+'">حذف</button></td></tr>').join('')+'</tbody></table>':'<p>هنوز اکانتی ساخته نشده است.</p>'}
 async function loadSettings(){const d=await api('/api/settings');for(const [k,v] of Object.entries(d))$('#settings-form').elements[k].value=v}
 async function loadAudit(){const d=await api('/api/audit');$('#audit-list').innerHTML='<table><thead><tr><th>مدیر</th><th>عملیات</th><th>جزئیات</th><th>زمان</th></tr></thead><tbody>'+d.events.map(x=>'<tr><td>'+esc(x.actor)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.details||'')+'</td><td>'+new Date(x.created_at*1000).toLocaleString('fa-IR')+'</td></tr>').join('')+'</tbody></table>'}
