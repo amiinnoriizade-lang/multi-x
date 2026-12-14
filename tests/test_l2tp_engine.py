@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from l2tp_engine import (
+    L2TPError, create_account, delete_account, init_schema, list_accounts,
+    online_accounts, renew_account, set_enabled,
+)
+
+
+class L2TPEngineTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = str(Path(self.tmp.name) / "db.sqlite")
+        self.chap = str(Path(self.tmp.name) / "chap-secrets")
+        self.online = Path(self.tmp.name) / "online"
+        self.online.mkdir()
+        Path(self.chap).write_text("# existing config\nlegacy l2tp-server secret *\n")
+        init_schema(self.db)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_create_and_list_without_touching_unmanaged_lines(self):
+        created = create_account(self.db, self.chap, "x" * 40, "customer_1", quota_bytes=100000)
+        self.assertEqual(len(created["password"]), 20)
+        self.assertIn("legacy l2tp-server secret *", Path(self.chap).read_text())
+        self.assertIn('customer_1 l2tp-server "', Path(self.chap).read_text())
+        self.assertEqual(list_accounts(self.db)[0]["username"], "customer_1")
+
+    def test_duplicate_and_invalid_names_rejected(self):
+        with self.assertRaises(L2TPError):
+            create_account(self.db, self.chap, "x" * 40, "bad name")
+        create_account(self.db, self.chap, "x" * 40, "customer_2")
+        with self.assertRaises(L2TPError):
+            create_account(self.db, self.chap, "x" * 40, "customer_2")
+
+    def test_disable_enable_rotates_secret(self):
+        first = create_account(self.db, self.chap, "x" * 40, "customer_3")
+        disabled = set_enabled(self.db, self.chap, "x" * 40, "customer_3", False)
+        self.assertTrue(disabled["changed"])
+        self.assertNotIn("customer_3 l2tp-server", Path(self.chap).read_text())
+        enabled = set_enabled(self.db, self.chap, "x" * 40, "customer_3", True)
+        self.assertNotEqual(first["password"], enabled["password"])
+        self.assertIn(enabled["password"], Path(self.chap).read_text())
+
+    def test_renew_and_delete(self):
+        create_account(self.db, self.chap, "x" * 40, "customer_4")
+        renewed = renew_account(self.db, "customer_4", add_days=30)
+        self.assertGreater(renewed["expires_at"], 0)
+        delete_account(self.db, self.chap, "customer_4")
+        self.assertEqual(list_accounts(self.db), [])
+        self.assertNotIn("customer_4", Path(self.chap).read_text())
+
+    def test_online_hook_file_parser(self):
+        (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
+        result = online_accounts(self.online)
+        self.assertEqual(result[0]["username"], "customer_5")
+        self.assertEqual(result[0]["iface"], "ppp0")
+
+
+if __name__ == "__main__":
+    unittest.main()
