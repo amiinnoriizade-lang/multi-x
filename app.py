@@ -531,10 +531,19 @@ async def sales_receipt_upload(order_id: int, request: Request, receipt: UploadF
     if not raw or len(raw) > 5 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Receipt must be between 1 byte and 5 MB")
     import hashlib
+    signatures = {
+        "image/png": raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
+        "image/jpeg": raw.startswith(b"\\xff\\xd8\\xff"),
+        "image/webp": len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+    }
+    if not signatures.get(receipt.content_type or "", False):
+        raise HTTPException(status_code=415, detail="Uploaded file content does not match its image type")
     digest = hashlib.sha256(raw).hexdigest()
     root = Path(os.environ.get("MULTIX_RECEIPTS_DIR", "/var/lib/multi-x/receipts"))
     folder = root / str(order_id)
     try:
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(root, 0o700)
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(folder, 0o700)
         stored = folder / (secrets.token_hex(16) + suffix)
