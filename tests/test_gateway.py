@@ -45,6 +45,16 @@ class ZarinPalTests(unittest.TestCase):
         self.assertTrue(repeated["already_processed"])
         self.assertEqual(seen[0][1]["amount"], 250000)
 
+    def test_verified_callback_during_fulfillment_is_idempotent(self):
+        sales_engine.save_gateway_authority(self.db, self.order["id"], "A-processing")
+        sales_engine.mark_gateway_paid(self.db, self.order["id"], "zarinpal", "A-processing", True, "ref-1")
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("UPDATE orders SET status='fulfilling' WHERE id=?", (self.order["id"],))
+        result = asyncio.run(gateway.verify_zarinpal(self.db, "A-processing", "merchant-id"))
+        self.assertTrue(result["verified"])
+        self.assertTrue(result["already_processed"])
+        self.assertEqual(result["gateway_ref"], "ref-1")
+
     def test_non_success_gateway_verification_never_marks_paid(self):
         def handler(request):
             if request.url.path.endswith("request.json"):
