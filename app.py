@@ -12,6 +12,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+import l2tp_engine
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
@@ -89,6 +90,7 @@ def init_db():
 @app.on_event("startup")
 def startup():
     init_db()
+    l2tp_engine.init_schema(DB_PATH)
 
 
 def sign(payload: dict) -> str:
@@ -328,3 +330,107 @@ def home():
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "multi-x"}
+
+
+class AccountCreateInput(BaseModel):
+    username: str = Field(min_length=2, max_length=48)
+    expires_at: Optional[int] = None
+    quota_bytes: Optional[int] = Field(default=None, gt=0)
+
+
+class AccountRenewInput(BaseModel):
+    add_days: int = Field(ge=1, le=3650)
+
+
+class AccountEnabledInput(BaseModel):
+    enabled: bool
+
+
+def l2tp_paths():
+    return (os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets"),
+            os.environ.get("MULTIX_ONLINE_DIR", "/run/l2tp-online"))
+
+
+def require_linux_root():
+    if os.name != "posix" or not Path("/proc").exists():
+        raise HTTPException(status_code=503, detail="L2TP engine requires Linux")
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        raise HTTPException(status_code=503, detail="L2TP account changes require root privileges")
+
+
+@app.get("/api/vpn/accounts")
+def vpn_accounts(request: Request):
+    current_admin(request)
+    _, online_dir = l2tp_paths()
+    accounts = l2tp_engine.list_accounts(DB_PATH)
+    online = l2tp_engine.online_accounts(online_dir)
+    online_names = {}
+    for item in online:
+        online_names.setdefault(item["username"], []).append(item)
+    for account in accounts:
+        sessions = online_names.get(account["username"], [])
+        account["online"] = bool(sessions)
+        account["sessions"] = sessions
+    return {"accounts": accounts}
+
+
+@app.post("/api/vpn/accounts")
+def vpn_account_create(data: AccountCreateInput, request: Request):
+    require_csrf(request)
+    require_linux_root()
+    chap_path, _ = l2tp_paths()
+    try:
+        result = l2tp_engine.create_account(DB_PATH, chap_path, SECRET, data.username,
+                                            data.expires_at, data.quota_bytes)
+    except l2tp_engine.L2TPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Cannot safely update CHAP secrets; inspect file permissions")
+    audit(current_admin(request), "vpn_account_created", data.username)
+    return {"ok": True, "credentials": result,
+            "warning": "Password is shown once. Save it now; MULTI-X stores only its verifier in the database."}
+
+
+@app.post("/api/vpn/accounts/{username}/renew")
+def vpn_account_renew(username: str, data: AccountRenewInput, request: Request):
+    require_csrf(request)
+    try:
+        result = l2tp_engine.renew_account(DB_PATH, username, add_days=data.add_days)
+    except l2tp_engine.L2TPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "vpn_account_renewed", username)
+    return {"ok": True, **result}
+
+
+@app.post("/api/vpn/accounts/{username}/enabled")
+def vpn_account_enabled(username: str, data: AccountEnabledInput, request: Request):
+    require_csrf(request)
+    require_linux_root()
+    chap_path, online_dir = l2tp_paths()
+    try:
+        result = l2tp_engine.set_enabled(DB_PATH, chap_path, SECRET, username, data.enabled)
+        disconnected = []
+        if not data.enabled:
+            disconnected = l2tp_engine.disconnect_user(online_dir, username)
+    except l2tp_engine.L2TPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Cannot safely update or disconnect this account")
+    audit(current_admin(request), "vpn_account_enabled" if data.enabled else "vpn_account_disabled", username)
+    return {"ok": True, "password": result["password"], "disconnected_interfaces": disconnected}
+
+
+@app.delete("/api/vpn/accounts/{username}")
+def vpn_account_delete(username: str, request: Request):
+    require_csrf(request)
+    require_linux_root()
+    chap_path, online_dir = l2tp_paths()
+    try:
+        disconnected = l2tp_engine.disconnect_user(online_dir, username)
+        result = l2tp_engine.delete_account(DB_PATH, chap_path, username)
+    except l2tp_engine.L2TPError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Cannot safely remove this account")
+    audit(current_admin(request), "vpn_account_deleted", username)
+    return {"ok": True, **result, "disconnected_interfaces": disconnected}
