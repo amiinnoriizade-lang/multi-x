@@ -67,6 +67,12 @@ def init_schema(db_path):
             vpn_username TEXT NOT NULL UNIQUE,
             fulfilled_at INTEGER NOT NULL
         )""")
+        order_cols = {r["name"] for r in c.execute("PRAGMA table_info(orders)")}
+        if "gateway_authority" not in order_cols:
+            c.execute("ALTER TABLE orders ADD COLUMN gateway_authority TEXT")
+        if "gateway_ref" not in order_cols:
+            c.execute("ALTER TABLE orders ADD COLUMN gateway_ref TEXT")
+        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_authority ON orders(gateway_authority) WHERE gateway_authority IS NOT NULL")
 
 
 def create_plan(db_path, name, duration_days, quota_bytes, price_minor, currency="IRR"):
@@ -171,7 +177,7 @@ def reject_manual(db_path, order_id):
     return {"order_id": order_id, "status": "rejected"}
 
 
-def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
+def mark_gateway_paid(db_path, order_id, provider, event_id, verified, gateway_ref=None):
     if not verified:
         raise SalesError("Gateway payment has not been verified server-side")
     with connect(db_path) as c:
@@ -189,8 +195,8 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
                       (provider, event_id, order_id, int(time.time())))
         except sqlite3.IntegrityError:
             raise SalesError("Payment event was already processed")
-        c.execute("UPDATE orders SET status='paid',gateway_payment_id=?,updated_at=? WHERE id=?",
-                  (event_id, int(time.time()), order_id))
+        c.execute("UPDATE orders SET status='paid',gateway_payment_id=?,gateway_ref=?,updated_at=? WHERE id=?",
+                  (event_id, gateway_ref, int(time.time()), order_id))
     return {"order_id": order_id, "status": "paid", "duplicate_event": False}
 
 
@@ -228,3 +234,32 @@ def list_customers(db_path, limit=200):
         rows = c.execute("SELECT * FROM customers ORDER BY id DESC LIMIT ?",
                          (max(1, min(int(limit), 500)),)).fetchall()
         return [dict(r) for r in rows]
+
+def save_gateway_authority(db_path, order_id, authority):
+    with connect(db_path) as c:
+        order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not order or order["status"] != "pending" or order["payment_method"] != "gateway":
+            raise SalesError("Order is not awaiting gateway payment")
+        try:
+            c.execute("UPDATE orders SET gateway_authority=?,updated_at=? WHERE id=?",
+                      (authority, int(time.time()), order_id))
+        except sqlite3.IntegrityError:
+            raise SalesError("Gateway authority is already associated with another order")
+    return {"order_id": order_id, "authority": authority}
+
+
+def get_order_by_authority(db_path, authority):
+    with connect(db_path) as c:
+        row = c.execute("SELECT * FROM orders WHERE gateway_authority=?", (authority,)).fetchone()
+        return dict(row) if row else None
+
+
+def mark_gateway_failed(db_path, order_id):
+    with connect(db_path) as c:
+        c.execute("""UPDATE orders SET status='failed',updated_at=?
+            WHERE id=? AND payment_method='gateway' AND status='pending'""",
+            (int(time.time()), order_id))
+        row = c.execute("SELECT status FROM orders WHERE id=?", (order_id,)).fetchone()
+        if not row:
+            raise SalesError("Order not found")
+        return {"order_id": order_id, "status": row["status"]}
