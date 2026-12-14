@@ -239,7 +239,7 @@ def release_fulfillment(db_path, order_id):
 def mark_fulfilled(db_path, order_id, vpn_username):
     with connect(db_path) as c:
         order = c.execute("SELECT status FROM orders WHERE id=?", (order_id,)).fetchone()
-        if not order or order["status"] not in {"paid", "fulfilling", "fulfilled"}:
+        if not order or order["status"] not in {"fulfilling", "fulfilled"}:
             raise SalesError("Only paid orders can be fulfilled")
         existing = c.execute("SELECT vpn_username FROM order_fulfillments WHERE order_id=?", (order_id,)).fetchone()
         if existing:
