@@ -9,10 +9,11 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File
+from fastapi.responses import HTMLResponse, FileResponse
 from pydantic import BaseModel, Field
 import l2tp_engine
+import sales_engine
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
@@ -91,6 +92,7 @@ def init_db():
 def startup():
     init_db()
     l2tp_engine.init_schema(DB_PATH)
+    sales_engine.init_schema(DB_PATH)
 
 
 def sign(payload: dict) -> str:
@@ -443,3 +445,157 @@ def vpn_account_delete(username: str, request: Request):
         raise HTTPException(status_code=500, detail="Cannot safely remove this account")
     audit(current_admin(request), "vpn_account_deleted", username)
     return {"ok": True, **result, "disconnected_interfaces": disconnected}
+
+
+class PlanInput(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    duration_days: int = Field(ge=1, le=3650)
+    quota_bytes: Optional[int] = Field(default=None, gt=0)
+    price_minor: int = Field(ge=0)
+    currency: str = Field(default="IRR", min_length=3, max_length=3)
+
+
+class CustomerInput(BaseModel):
+    display_name: str = Field(default="", max_length=120)
+    telegram_id: Optional[str] = Field(default=None, max_length=64)
+    telegram_username: Optional[str] = Field(default=None, max_length=64)
+
+
+class OrderInput(BaseModel):
+    customer_id: int = Field(gt=0)
+    plan_id: int = Field(gt=0)
+    payment_method: str
+
+
+@app.get("/api/sales/plans")
+def sales_plans(request: Request):
+    current_admin(request)
+    return {"plans": sales_engine.list_plans(DB_PATH)}
+
+
+@app.post("/api/sales/plans")
+def sales_plan_create(data: PlanInput, request: Request):
+    require_csrf(request)
+    try:
+        result = sales_engine.create_plan(DB_PATH, data.name, data.duration_days,
+            data.quota_bytes, data.price_minor, data.currency)
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "sales_plan_created", data.name)
+    return {"ok": True, "plan": result}
+
+
+@app.get("/api/sales/customers")
+def sales_customers(request: Request):
+    current_admin(request)
+    return {"customers": sales_engine.list_customers(DB_PATH)}
+
+
+@app.post("/api/sales/customers")
+def sales_customer_create(data: CustomerInput, request: Request):
+    require_csrf(request)
+    try:
+        customer = sales_engine.upsert_customer(DB_PATH, data.telegram_id,
+            data.telegram_username, data.display_name)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not create customer")
+    audit(current_admin(request), "sales_customer_created", str(customer["id"]))
+    return {"ok": True, "customer": customer}
+
+
+@app.get("/api/sales/orders")
+def sales_orders(request: Request, limit: int = 100):
+    current_admin(request)
+    return {"orders": sales_engine.list_orders(DB_PATH, limit)}
+
+
+@app.post("/api/sales/orders")
+def sales_order_create(data: OrderInput, request: Request):
+    require_csrf(request)
+    try:
+        order = sales_engine.create_order(DB_PATH, data.customer_id, data.plan_id, data.payment_method)
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "sales_order_created", str(order["id"]))
+    return {"ok": True, "order": order}
+
+
+@app.post("/api/sales/orders/{order_id}/receipt")
+async def sales_receipt_upload(order_id: int, request: Request, receipt: UploadFile = File(...)):
+    require_csrf(request)
+    allowed = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    suffix = allowed.get(receipt.content_type or "")
+    if not suffix:
+        raise HTTPException(status_code=415, detail="Only JPEG, PNG or WebP receipt images are accepted")
+    raw = await receipt.read(5 * 1024 * 1024 + 1)
+    if not raw or len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Receipt must be between 1 byte and 5 MB")
+    import hashlib
+    digest = hashlib.sha256(raw).hexdigest()
+    root = Path(os.environ.get("MULTIX_RECEIPTS_DIR", "/var/lib/multi-x/receipts"))
+    folder = root / str(order_id)
+    try:
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(folder, 0o700)
+        stored = folder / (secrets.token_hex(16) + suffix)
+        stored.write_bytes(raw)
+        os.chmod(stored, 0o600)
+        result = sales_engine.attach_receipt(DB_PATH, order_id, str(stored), digest)
+    except sales_engine.SalesError as exc:
+        try:
+            stored.unlink()
+        except (UnboundLocalError, OSError):
+            pass
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Could not securely store receipt")
+    audit(current_admin(request), "payment_receipt_submitted", str(order_id))
+    return {"ok": True, **result, "sha256": digest}
+
+
+@app.get("/api/sales/orders/{order_id}/receipt")
+def sales_receipt_view(order_id: int, request: Request):
+    current_admin(request)
+    path = sales_engine.get_receipt_path(DB_PATH, order_id)
+    if not path or not Path(path).is_file():
+        raise HTTPException(status_code=404, detail="Receipt not found")
+    return FileResponse(path, filename=f"order-{order_id}-receipt")
+
+
+@app.post("/api/sales/orders/{order_id}/approve")
+def sales_order_approve(order_id: int, request: Request):
+    require_csrf(request)
+    require_linux_root()
+    try:
+        order = sales_engine.approve_manual(DB_PATH, order_id)
+        username = order.get("vpn_username") or f"mx{order_id}"
+        expires_at = int(time.time()) + int(order["duration_days"]) * 86400
+        existing = {x["username"]: x for x in l2tp_engine.list_accounts(DB_PATH)}
+        if username in existing:
+            if existing[username]["enabled"]:
+                l2tp_engine.set_enabled(DB_PATH, l2tp_paths()[0], SECRET, username, False)
+            enabled = l2tp_engine.set_enabled(DB_PATH, l2tp_paths()[0], SECRET, username, True)
+            password = enabled["password"]
+        else:
+            credentials = l2tp_engine.create_account(DB_PATH, l2tp_paths()[0], SECRET,
+                username, expires_at, order["quota_bytes"])
+            password = credentials["password"]
+        sales_engine.mark_fulfilled(DB_PATH, order_id, username)
+    except (sales_engine.SalesError, l2tp_engine.L2TPError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except OSError:
+        raise HTTPException(status_code=500, detail="Payment approved but VPN account provisioning failed; retry after checking CHAP file")
+    audit(current_admin(request), "sales_order_fulfilled", str(order_id))
+    return {"ok": True, "order_id": order_id, "username": username, "password": password,
+            "warning": "Save these credentials now; the password is shown once."}
+
+
+@app.post("/api/sales/orders/{order_id}/reject")
+def sales_order_reject(order_id: int, request: Request):
+    require_csrf(request)
+    try:
+        result = sales_engine.reject_manual(DB_PATH, order_id)
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "sales_order_rejected", str(order_id))
+    return {"ok": True, **result}
