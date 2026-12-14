@@ -302,3 +302,23 @@ def mark_gateway_failed(db_path, order_id):
         if not row:
             raise SalesError("Order not found")
         return {"order_id": order_id, "status": row["status"]}
+
+
+def sales_summary(db_path):
+    """Return status counts and collected revenue without mixing currencies."""
+    with connect(db_path) as c:
+        status_rows = c.execute(
+            "SELECT status,COUNT(*) AS orders_count FROM orders GROUP BY status"
+        ).fetchall()
+        revenue_rows = c.execute("""SELECT currency,payment_method,COUNT(*) AS orders_count,
+            COALESCE(SUM(amount_minor),0) AS amount_minor
+            FROM orders WHERE status IN ('paid','fulfilling','fulfilled')
+            GROUP BY currency,payment_method ORDER BY currency,payment_method""").fetchall()
+        customer_count = c.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
+        plan_count = c.execute("SELECT COUNT(*) FROM plans WHERE active=1").fetchone()[0]
+    return {
+        "orders_by_status": {r["status"]: int(r["orders_count"]) for r in status_rows},
+        "collected_revenue": [dict(r) for r in revenue_rows],
+        "customers": int(customer_count),
+        "active_plans": int(plan_count),
+    }
