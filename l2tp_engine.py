@@ -195,8 +195,8 @@ def renew_account(db_path, username, expires_at=None, add_days=None,
         raise L2TPError("Provide either expires_at or add_days")
     if add_days is not None and (add_days < 1 or add_days > 3650):
         raise L2TPError("add_days must be between 1 and 3650")
-    if quota_bytes is not None and quota_bytes <= 0:
-        raise L2TPError("Quota must be positive")
+    if quota_bytes is not None and quota_bytes < 0:
+        raise L2TPError("Quota cannot be negative")
     with connect(db_path) as c:
         row = c.execute("SELECT expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
                         (username,)).fetchone()
