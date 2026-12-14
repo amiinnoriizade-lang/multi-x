@@ -80,7 +80,7 @@ install -d -o root -g multix -m 2770 /var/lib/multi-x
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
 install -d -o root -g multix -m 0750 /run/l2tp-online
-install -m 0644 "$APP_DIR/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
+install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf
 python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install --upgrade pip
