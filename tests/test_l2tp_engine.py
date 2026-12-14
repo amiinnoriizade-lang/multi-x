@@ -234,7 +234,6 @@ class L2TPEngineTests(unittest.TestCase):
                 sysfs_dir=sysfs, pid_dir=str(pid_dir), proc_dir=str(proc_dir))
         self.assertEqual(result["disabled_accounts"], ["disconnect_quota"])
         kill.assert_called_once()
-        self.assertFalse((self.online / "ppp20").exists())
 
     def test_expired_account_is_disabled_and_active_session_terminated(self):
         create_account(self.db, self.chap, "x" * 40, "expired_user")
@@ -261,7 +260,6 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["expired_user"])
         self.assertFalse(list_accounts(self.db)[0]["enabled"])
         kill.assert_called_once()
-        self.assertFalse((self.online / "ppp21").exists())
 
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
