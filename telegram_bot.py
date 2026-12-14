@@ -1,0 +1,187 @@
+import hashlib
+import logging
+import os
+import secrets
+from pathlib import Path
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+
+import fulfillment
+import l2tp_engine
+import sales_engine
+
+logging.basicConfig(level=os.environ.get("MULTIX_BOT_LOG_LEVEL", "INFO"))
+log = logging.getLogger("multi-x-bot")
+
+TOKEN = os.environ.get("MULTIX_TELEGRAM_BOT_TOKEN", "")
+DB = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
+CHAP = os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets")
+RECEIPTS = Path(os.environ.get("MULTIX_RECEIPTS_DIR", "/var/lib/multi-x/receipts"))
+CARD_NUMBER = os.environ.get("MULTIX_CARD_NUMBER", "")
+CARD_HOLDER = os.environ.get("MULTIX_CARD_HOLDER", "")
+BANK_NAME = os.environ.get("MULTIX_BANK_NAME", "")
+ADMIN_IDS = {int(x.strip()) for x in os.environ.get("MULTIX_TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
+
+
+def is_admin(user_id):
+    return user_id in ADMIN_IDS
+
+
+async def show_plans(update, context):
+    plans = sales_engine.list_plans(DB, active_only=True)
+    if not plans:
+        await update.message.reply_text("فعلاً بسته فعالی برای فروش وجود ندارد.")
+        return
+    keyboard = []
+    for plan in plans:
+        quota = "نامحدود" if not plan["quota_bytes"] else f'{plan["quota_bytes"] / 1024**3:g} GB'
+        label = f'{plan["name"]} | {plan["duration_days"]} روز | {quota} | {plan["price_minor"]:,} {plan["currency"]}'
+        keyboard.append([InlineKeyboardButton(label[:60], callback_data=f'plan:{plan["id"]}')])
+    await update.message.reply_text("بسته موردنظر را انتخاب کنید:", reply_markup=InlineKeyboardMarkup(keyboard))
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    sales_engine.upsert_customer(DB, str(user.id), user.username, user.full_name or "")
+    await update.message.reply_text("به فروشگاه MULTI-X خوش آمدید.")
+    await show_plans(update, context)
+
+
+async def choose_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    try:
+        plan_id = int(query.data.split(":", 1)[1])
+        user = query.from_user
+        customer = sales_engine.upsert_customer(DB, str(user.id), user.username, user.full_name or "")
+        order = sales_engine.create_order(DB, customer["id"], plan_id, "card_transfer")
+    except (ValueError, sales_engine.SalesError) as exc:
+        await query.edit_message_text(f"امکان ثبت سفارش نیست: {exc}")
+        return
+    context.user_data["pending_order"] = order["id"]
+    details = (
+        f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
+        f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
+        f'شماره کارت: {CARD_NUMBER or "هنوز توسط مدیر تنظیم نشده"}\n'
+        f'به نام: {CARD_HOLDER or "—"}\n'
+        f'بانک: {BANK_NAME or "—"}\n\n'
+        "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید. سفارش تا بررسی مدیر معلق می‌ماند."
+    )
+    await query.edit_message_text(details)
+
+
+async def receive_receipt(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    order_id = context.user_data.get("pending_order")
+    if not order_id:
+        await update.message.reply_text("سفارشی در انتظار رسید ندارید. از /start بسته انتخاب کنید.")
+        return
+    photo = update.message.photo[-1]
+    folder = RECEIPTS / str(order_id)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(folder, 0o700)
+    path = folder / (secrets.token_hex(16) + ".jpg")
+    try:
+        tg_file = await context.bot.get_file(photo.file_id)
+        await tg_file.download_to_drive(custom_path=str(path))
+        os.chmod(path, 0o600)
+        raw = path.read_bytes()
+        if not raw.startswith(b"\xff\xd8\xff"):
+            raise ValueError("Telegram image was not JPEG")
+        digest = hashlib.sha256(raw).hexdigest()
+        sales_engine.attach_receipt(DB, int(order_id), str(path), digest)
+    except Exception:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        log.exception("receipt processing failed")
+        await update.message.reply_text("دریافت رسید ناموفق بود. دوباره تصویر را ارسال کنید.")
+        return
+    context.user_data.pop("pending_order", None)
+    await update.message.reply_text("رسید دریافت شد. سفارش پس از بررسی مدیر تأیید یا رد می‌شود.")
+    for admin_id in ADMIN_IDS:
+        try:
+            keyboard = InlineKeyboardMarkup([[
+                InlineKeyboardButton("تأیید و تحویل", callback_data=f"approve:{order_id}"),
+                InlineKeyboardButton("رد رسید", callback_data=f"reject:{order_id}")
+            ]])
+            await context.bot.send_photo(chat_id=admin_id, photo=path.open("rb"),
+                caption=f"رسید سفارش {order_id} · مشتری {update.effective_user.id}",
+                reply_markup=keyboard)
+        except Exception:
+            log.exception("could not notify admin %s", admin_id)
+
+
+async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if not is_admin(query.from_user.id):
+        await query.edit_message_caption(caption="دسترسی مدیر لازم است.")
+        return
+    action, order_text = query.data.split(":", 1)
+    order_id = int(order_text)
+    if action == "reject":
+        try:
+            sales_engine.reject_manual(DB, order_id)
+            await query.edit_message_caption(caption=f"سفارش {order_id} رد شد.")
+        except sales_engine.SalesError as exc:
+            await query.edit_message_caption(caption=f"خطا: {exc}")
+        return
+    try:
+        result = fulfillment.fulfill_paid_order(DB, CHAP, os.environ["MULTIX_SESSION_SECRET"], order_id)
+        with sales_engine.connect(DB) as conn:
+            row = conn.execute("""SELECT cu.telegram_id FROM orders o
+                JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
+        if row and row["telegram_id"]:
+            await context.bot.send_message(chat_id=int(row["telegram_id"]),
+                text=f'پرداخت تأیید شد و سرویس شما آماده است.\nنام کاربری: {result["username"]}\nرمز عبور: {result["password"]}\nاین رمز را ذخیره کنید.')
+        await query.edit_message_caption(caption=f"سفارش {order_id} تأیید و اکانت تحویل شد: {result['username']}")
+    except Exception as exc:
+        log.exception("fulfillment failed for order %s", order_id)
+        await query.edit_message_caption(caption=f"تحویل ناموفق بود؛ پس از بررسی خطا دوباره تلاش کنید. {str(exc)[:180]}")
+
+
+async def my_orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    with sales_engine.connect(DB) as conn:
+        customer = conn.execute("SELECT id FROM customers WHERE telegram_id=?", (user_id,)).fetchone()
+        if not customer:
+            await update.message.reply_text("هنوز سفارشی ندارید.")
+            return
+        rows = conn.execute("""SELECT o.id,o.status,o.amount_minor,o.currency,p.name
+            FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.customer_id=?
+            ORDER BY o.id DESC LIMIT 10""", (customer["id"],)).fetchall()
+    if not rows:
+        await update.message.reply_text("هنوز سفارشی ندارید.")
+        return
+    lines = [f'#{r["id"]} · {r["name"]} · {r["amount_minor"]:,} {r["currency"]} · {r["status"]}' for r in rows]
+    await update.message.reply_text("\n".join(lines))
+
+
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.pop("pending_order", None)
+    await update.message.reply_text("ارسال رسید لغو شد. سفارش قبلی همچنان در وضعیت خودش باقی می‌ماند.")
+
+
+def main():
+    if not TOKEN or len(os.environ.get("MULTIX_SESSION_SECRET", "")) < 32:
+        raise SystemExit("MULTIX_TELEGRAM_BOT_TOKEN and MULTIX_SESSION_SECRET are required")
+    if not ADMIN_IDS:
+        raise SystemExit("Set MULTIX_TELEGRAM_ADMIN_IDS to one or more numeric admin IDs")
+    if not CARD_NUMBER or not CARD_HOLDER:
+        log.warning("Card transfer details are not configured; bot will display missing details.")
+    sales_engine.init_schema(DB)
+    l2tp_engine.init_schema(DB)
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("myorders", my_orders))
+    app.add_handler(CommandHandler("cancel", cancel))
+    app.add_handler(CallbackQueryHandler(choose_plan, pattern=r"^plan:"))
+    app.add_handler(CallbackQueryHandler(review_order, pattern=r"^(approve|reject):"))
+    app.add_handler(MessageHandler(filters.PHOTO, receive_receipt))
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()
