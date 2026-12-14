@@ -13,7 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
-USERNAME_RE = re.compile(r"^[^\\s\\x00-\\x1f\\x7f]+$")
+USERNAME_RE = re.compile(r"^[^\s\x00-\x1f\x7f]+$")
 PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-"
 
 
