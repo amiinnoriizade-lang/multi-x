@@ -238,7 +238,7 @@ def online_accounts(online_dir):
                 if len(parts) >= 3:
                     result.append({"username": parts[0], "remote_ip": parts[1],
                                    "iface": parts[2], "connected_at": parts[3] if len(parts) > 3 else None})
-        except OSError:
+        except (OSError, ValueError):
             continue
     return result
 
