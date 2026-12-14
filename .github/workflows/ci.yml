@@ -14,6 +14,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
+      - run: bash -n install.sh scripts/multix-ppp-up scripts/multix-ppp-down
+      - run: python -m compileall -q app.py l2tp_engine.py sales_engine.py fulfillment.py accounting.py telegram_bot.py
       - run: python -m unittest discover -s tests -v
         env:
           MULTIX_SESSION_SECRET: ci-test-secret-ci-test-secret-ci-test-secret
