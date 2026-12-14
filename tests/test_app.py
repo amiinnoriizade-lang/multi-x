@@ -56,6 +56,11 @@ class PanelTests(unittest.TestCase):
             return fulfillment.fulfill_paid_order(app.DB_PATH, chap, app.SECRET, args["order_id"])
         raise AssertionError(action)
 
+    def test_account_list_renders_live_session_details(self):
+        self.assertIn("نشست‌های فعال", app.PAGE)
+        self.assertIn("s.remote_ip", app.PAGE)
+        self.assertIn("s.iface", app.PAGE)
+
     def test_paid_orders_show_fulfillment_retry_action(self):
         self.assertIn("o.status==='paid'", app.PAGE)
         self.assertIn("تلاش مجدد برای تحویل", app.PAGE)
