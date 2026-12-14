@@ -79,11 +79,11 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["pending_order"] = order["id"]
             card_number, card_holder, bank_name = card_details()
             details = (
-                f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\\n'
-                f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\\n'
-                f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\\n'
-                f'به نام: {card_holder or "—"}\\n'
-                f'بانک: {bank_name or "—"}\\n\\n'
+                f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
+                f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
+                f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
+                f'به نام: {card_holder or "—"}\n'
+                f'بانک: {bank_name or "—"}\n\n'
                 "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
             )
             await query.edit_message_text(details)
@@ -97,7 +97,7 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 sandbox=os.environ.get("MULTIX_ZARINPAL_SANDBOX", "0") == "1")
             keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("پرداخت آنلاین", url=result["payment_url"])]])
             await query.edit_message_text(
-                f'سفارش شماره {order["id"]} · مبلغ {order["amount_minor"]:,} {order["currency"]}\\n'
+                f'سفارش شماره {order["id"]} · مبلغ {order["amount_minor"]:,} {order["currency"]}\n'
                 "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
     except (ValueError, sales_engine.SalesError, gateway.GatewayError) as exc:
         await query.edit_message_text(f"امکان ثبت سفارش نیست: {str(exc)[:180]}")
