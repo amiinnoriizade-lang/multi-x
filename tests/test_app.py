@@ -74,7 +74,7 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(restore.status_code, 200, restore.text)
 
     def test_l2tp_account_api_lifecycle(self):
-        with patch.object(app, "require_linux_root", lambda: None):
+        with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             created = self.client.post("/api/vpn/accounts", headers=self.headers(), json={
                 "username": "api_customer", "quota_bytes": 5000000
             })
