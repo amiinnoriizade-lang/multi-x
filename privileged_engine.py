@@ -7,6 +7,7 @@ from pathlib import Path
 
 import fulfillment
 import l2tp_engine
+import sales_engine
 
 DB = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
 CHAP = os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets")
@@ -65,6 +66,7 @@ def main():
     if len(SECRET) < 32:
         raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
     l2tp_engine.init_schema(DB)
+    sales_engine.init_schema(DB)
     path = Path(SOCKET)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() or path.is_symlink():
