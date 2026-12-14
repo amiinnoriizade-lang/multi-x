@@ -654,6 +654,8 @@ async def zarinpal_callback(request: Request):
         latest = sales_engine.get_order(DB_PATH, order["id"])
         if latest["status"] == "fulfilled":
             return HTMLResponse("<h2>این پرداخت قبلاً تأیید و سرویس تحویل شده است.</h2>")
+        if latest["status"] == "fulfilling":
+            return HTMLResponse("<h2>پرداخت تأیید شده و تحویل سرویس در حال انجام است.</h2>")
         result = privileged_client.request("fulfill", order_id=order["id"])
         telegram_token = os.environ.get("MULTIX_TELEGRAM_BOT_TOKEN", "")
         with sales_engine.connect(DB_PATH) as conn:
