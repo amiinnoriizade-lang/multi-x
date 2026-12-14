@@ -197,8 +197,13 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified):
 def mark_fulfilled(db_path, order_id, vpn_username):
     with connect(db_path) as c:
         order = c.execute("SELECT status FROM orders WHERE id=?", (order_id,)).fetchone()
-        if not order or order["status"] != "paid":
+        if not order or order["status"] not in {"paid", "fulfilled"}:
             raise SalesError("Only paid orders can be fulfilled")
+        existing = c.execute("SELECT vpn_username FROM order_fulfillments WHERE order_id=?", (order_id,)).fetchone()
+        if existing:
+            if existing["vpn_username"] != vpn_username:
+                raise SalesError("Order is already fulfilled with a different account")
+            return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
         c.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
                   (order_id, vpn_username, int(time.time())))
         c.execute("UPDATE orders SET status='fulfilled',vpn_username=?,updated_at=? WHERE id=?",
