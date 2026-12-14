@@ -1,0 +1,71 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+_TMP = tempfile.TemporaryDirectory()
+os.environ["MULTIX_SESSION_SECRET"] = "test-secret-" + ("x" * 48)
+os.environ["MULTIX_DB"] = str(Path(_TMP.name) / "test.sqlite3")
+os.environ["MULTIX_COOKIE_SECURE"] = "0"
+os.environ["MULTIX_ADMIN_USER"] = "admin"
+os.environ["MULTIX_ADMIN_PASSWORD"] = "initial-password-123"
+
+from fastapi.testclient import TestClient
+import app
+
+
+class PanelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app.app)
+        with cls.client:
+            pass
+
+    def setUp(self):
+        self.client.cookies.clear()
+        response = self.client.post("/api/auth/login", json={
+            "username": "admin", "password": "initial-password-123"
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.csrf = response.json()["csrf_token"]
+
+    def headers(self):
+        return {"X-CSRF-Token": self.csrf}
+
+    def test_health_and_login_session(self):
+        self.assertEqual(self.client.get("/health").json()["status"], "ok")
+        me = self.client.get("/api/auth/me")
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["username"], "admin")
+        self.assertTrue(me.json()["csrf_token"])
+
+    def test_settings_require_csrf_and_persist(self):
+        denied = self.client.put("/api/settings", json={"panel_title": "X"})
+        self.assertEqual(denied.status_code, 403)
+        saved = self.client.put("/api/settings", headers=self.headers(), json={
+            "panel_title": "MULTI-X Test", "support_contact": "@support",
+            "timezone": "Asia/Tehran"
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(self.client.get("/api/settings").json()["panel_title"], "MULTI-X Test")
+
+    def test_password_change(self):
+        response = self.client.post("/api/auth/password", headers=self.headers(), json={
+            "current_password": "initial-password-123",
+            "new_password": "a-new-password-456"
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.client.post("/api/auth/logout", headers=self.headers())
+        login = self.client.post("/api/auth/login", json={
+            "username": "admin", "password": "a-new-password-456"
+        })
+        self.assertEqual(login.status_code, 200, login.text)
+
+    def test_audit_endpoint(self):
+        response = self.client.get("/api/audit")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(any(x["action"] == "admin_login" for x in response.json()["events"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
