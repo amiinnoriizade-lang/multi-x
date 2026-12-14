@@ -273,8 +273,27 @@ def _iface_counters(iface, sysfs_dir="/sys/class/net"):
         return None
 
 
-def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=None, sysfs_dir="/sys/class/net"):
+def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc"):
+    """Terminate the pppd process for a rejected session, after verifying its executable."""
+    import signal
+    if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+        return False
+    try:
+        pid = int((Path(pid_dir) / (iface + ".pid")).read_text().strip())
+        cmdline = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
+        args = cmdline.replace(b"\\x00", b" ").decode(errors="ignore")
+        if "pppd" not in args or "options.xl2tpd" not in args:
+            return False
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except (OSError, ValueError, ProcessLookupError):
+        return False
+
+
+def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=None,
+               sysfs_dir="/sys/class/net", pid_dir="/run", proc_dir="/proc"):
     if not USERNAME_RE.fullmatch(username or ""):
+        _terminate_pppd_iface(iface, pid_dir, proc_dir)
         raise L2TPError("Invalid PPP peer name")
     counters = _iface_counters(iface, sysfs_dir) or (0, 0)
     now = int(time.time())
@@ -282,12 +301,16 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     with connect(db_path) as c:
         account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
                             (username,)).fetchone()
+        rejection = None
         if not account or not account["enabled"]:
-            raise L2TPError("Account is missing or disabled")
-        if account["expires_at"] and account["expires_at"] <= now:
-            raise L2TPError("Account has expired")
-        if account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
-            raise L2TPError("Account quota is exhausted")
+            rejection = "Account is missing or disabled"
+        elif account["expires_at"] and account["expires_at"] <= now:
+            rejection = "Account has expired"
+        elif account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
+            rejection = "Account quota is exhausted"
+        if rejection:
+            _terminate_pppd_iface(iface, pid_dir, proc_dir)
+            raise L2TPError(rejection)
         c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
             rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)
             ON CONFLICT(iface) DO UPDATE SET username=excluded.username,remote_ip=excluded.remote_ip,
@@ -323,12 +346,14 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
             counters = _iface_counters(session["iface"], sysfs_dir)
             if counters is None:
                 continue
-            rx_delta = max(0, counters[0] - session["last_rx_bytes"])
-            tx_delta = max(0, counters[1] - session["last_tx_bytes"])
+            # PPP interface counters can reset after a driver/session reset. Treat a
+            # lower counter as a fresh counter epoch instead of freezing accounting.
+            rx_delta = counters[0] - session["last_rx_bytes"] if counters[0] >= session["last_rx_bytes"] else counters[0]
+            tx_delta = counters[1] - session["last_tx_bytes"] if counters[1] >= session["last_tx_bytes"] else counters[1]
+            c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                last_rx_bytes=?,last_tx_bytes=? WHERE id=?""",
+                (rx_delta, tx_delta, counters[0], counters[1], session["id"]))
             if rx_delta or tx_delta:
-                c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
-                    last_rx_bytes=?,last_tx_bytes=? WHERE id=?""",
-                    (rx_delta, tx_delta, counters[0], counters[1], session["id"]))
                 c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
                           (rx_delta + tx_delta, now, session["username"]))
                 updates += 1
@@ -352,8 +377,8 @@ def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
         row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
         if row:
             if counters is not None:
-                rx_delta = max(0, counters[0] - row["last_rx_bytes"])
-                tx_delta = max(0, counters[1] - row["last_tx_bytes"])
+                rx_delta = counters[0] - row["last_rx_bytes"] if counters[0] >= row["last_rx_bytes"] else counters[0]
+                tx_delta = counters[1] - row["last_tx_bytes"] if counters[1] >= row["last_tx_bytes"] else counters[1]
                 c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
                     last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=?""",
                     (rx_delta, tx_delta, counters[0], counters[1], int(time.time()), row["id"]))
