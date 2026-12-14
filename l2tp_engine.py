@@ -221,7 +221,7 @@ def disconnect_user(online_dir, username, pid_dir="/run"):
         try:
             pid = int(pid_file.read_text().strip())
             cmdline = Path("/proc") .joinpath(str(pid), "cmdline").read_bytes().replace(b"\\x00", b" ").decode(errors="ignore")
-            if "pppd" not in cmdline or item["iface"] not in cmdline:
+            if "pppd" not in cmdline or "options.xl2tpd" not in cmdline:
                 continue
             os.kill(pid, signal.SIGTERM)
             stopped.append(item["iface"])
