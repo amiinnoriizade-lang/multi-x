@@ -54,6 +54,8 @@ class WireGuardValidationTests(unittest.TestCase):
         self.assertIn("sysctl -w net.ipv4.ip_forward=1", rendered)
         self.assertIn("nft -f /etc/multi-x/wireguard/mx123.nft", rendered)
         policy = wg.render_nft_policy(data)
+        self.assertNotIn("\\n", policy)
+        self.assertEqual(policy.splitlines()[0], "add table inet mx123")
         self.assertIn('iifname "mx123" oifname "ens3" ip saddr 192.168.42.0/24 accept', policy)
         self.assertIn('ip saddr 192.168.42.0/24 oifname "ens3" masquerade', policy)
         self.assertNotIn("192.168.0.0/16", policy)
