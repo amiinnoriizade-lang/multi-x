@@ -1,5 +1,7 @@
 # MULTI-X
 
+[English](README.md) | [فارسی](README.fa.md)
+
 Standalone L2TP account management and VPN sales platform.
 
 ## Current implementation status
@@ -65,4 +67,4 @@ MULTI-X is a new standalone deployment intended for a clean, dedicated server. T
 
 The panel can create, inspect, and delete a WireGuard interface through the root-only engine. Private keys remain on the local server with mode 0600; only public keys are returned. It supports one peer per interface, ordinary explicit routes, and an IPv4 source-policy mode for routing an entire L2TP client subnet through the peer without changing the local server's main default route (not per-account selection). A reciprocal IPv4 exit-gateway mode can install isolated nftables forwarding/NAT rules for the selected client subnet; host-firewall integration, provider firewall opening, multi-peer management, and real two-server acceptance testing remain outstanding.
 
-See [docs/WIREGUARD-SITE-TO-SITE.md](docs/WIREGUARD-SITE-TO-SITE.md) for setup steps and limitations.
+See the setup guides: [English](docs/WIREGUARD-SITE-TO-SITE.md) | [فارسی](docs/WIREGUARD-SITE-TO-SITE.fa.md).
