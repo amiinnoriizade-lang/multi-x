@@ -92,6 +92,7 @@ install -d -o root -g multix -m 2770 /var/lib/multi-x
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
 install -d -o root -g root -m 0700 /etc/multi-x/wireguard
+printf 'wireguard\n' > /etc/modules-load.d/multi-x-wireguard.conf
 modprobe wireguard || die "WireGuard kernel module could not be loaded."
 install -d -o root -g multix -m 0750 /run/l2tp-online
 install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
