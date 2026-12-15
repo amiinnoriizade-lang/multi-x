@@ -515,6 +515,10 @@ class PlanInput(BaseModel):
     currency: str = Field(default="IRR", min_length=3, max_length=3)
 
 
+class PlanActiveInput(BaseModel):
+    active: bool
+
+
 class CustomerInput(BaseModel):
     display_name: str = Field(default="", max_length=120)
     telegram_id: Optional[str] = Field(default=None, max_length=64)
@@ -544,6 +548,17 @@ def sales_plan_create(data: PlanInput, request: Request):
         raise HTTPException(status_code=400, detail=str(exc))
     audit(current_admin(request), "sales_plan_created", data.name)
     return {"ok": True, "plan": result}
+
+
+@app.post("/api/sales/plans/{plan_id}/active")
+def sales_plan_set_active(plan_id: int, data: PlanActiveInput, request: Request):
+    require_csrf(request)
+    try:
+        plan = sales_engine.set_plan_active(DB_PATH, plan_id, data.active)
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    audit(current_admin(request), "sales_plan_activated" if data.active else "sales_plan_deactivated", str(plan_id))
+    return {"ok": True, "plan": plan}
 
 
 @app.get("/api/sales/customers")
