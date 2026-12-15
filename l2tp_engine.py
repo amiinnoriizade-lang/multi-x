@@ -53,13 +53,16 @@ def init_schema(db_path):
             rx_bytes INTEGER NOT NULL DEFAULT 0,
             tx_bytes INTEGER NOT NULL DEFAULT 0,
             last_rx_bytes INTEGER NOT NULL DEFAULT 0,
-            last_tx_bytes INTEGER NOT NULL DEFAULT 0
+            last_tx_bytes INTEGER NOT NULL DEFAULT 0,
+            ppp_pid INTEGER
         )""")
         cols = {r["name"] for r in c.execute("PRAGMA table_info(vpn_sessions)")}
         if "last_rx_bytes" not in cols:
             c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_rx_bytes INTEGER NOT NULL DEFAULT 0")
         if "last_tx_bytes" not in cols:
             c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_tx_bytes INTEGER NOT NULL DEFAULT 0")
+        if "ppp_pid" not in cols:
+            c.execute("ALTER TABLE vpn_sessions ADD COLUMN ppp_pid INTEGER")
 
         # Older MULTI-X builds enforced one lifetime row per PPP interface.
         # Rebuild that table so a reused pppN interface can retain session history.
@@ -83,11 +86,12 @@ def init_schema(db_path):
                 rx_bytes INTEGER NOT NULL DEFAULT 0,
                 tx_bytes INTEGER NOT NULL DEFAULT 0,
                 last_rx_bytes INTEGER NOT NULL DEFAULT 0,
-                last_tx_bytes INTEGER NOT NULL DEFAULT 0
+                last_tx_bytes INTEGER NOT NULL DEFAULT 0,
+                ppp_pid INTEGER
             )""")
             c.execute("""INSERT INTO vpn_sessions_new(
-                id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes
-            ) SELECT id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes
+                id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes,ppp_pid
+            ) SELECT id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes,NULL
               FROM vpn_sessions""")
             c.execute("DROP TABLE vpn_sessions")
             c.execute("ALTER TABLE vpn_sessions_new RENAME TO vpn_sessions")
@@ -458,7 +462,7 @@ def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc"):
 
 
 def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=None,
-               sysfs_dir="/sys/class/net", pid_dir="/run", proc_dir="/proc"):
+               sysfs_dir="/sys/class/net", pid_dir="/run", proc_dir="/proc", pppd_pid=None):
     if not USERNAME_RE.fullmatch(username or ""):
         _terminate_pppd_iface(iface, pid_dir, proc_dir)
         raise L2TPError("Invalid PPP peer name")
@@ -493,9 +497,16 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
             elif account["quota_bytes"] is not None and account["used_bytes"] >= account["quota_bytes"]:
                 rejection = "Account quota is exhausted"
             if not rejection:
+                try:
+                    pppd_pid = int(pppd_pid) if pppd_pid is not None else None
+                except (TypeError, ValueError):
+                    pppd_pid = None
+                if pppd_pid is not None and pppd_pid <= 1:
+                    pppd_pid = None
                 c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
-                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
-                    (username, iface, remote_ip, now, counters[0], counters[1]))
+                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes,ppp_pid)
+                    VALUES(?,?,?,?,NULL,0,0,?,?,?)""",
+                    (username, iface, remote_ip, now, counters[0], counters[1], pppd_pid))
     except Exception:
         # Never leave an authenticated PPP link online without a durable
         # accounting session if the database is unavailable or corrupt.
@@ -521,7 +532,8 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
             os.chmod(p, 0o750)
         except KeyError:
             os.chmod(p, 0o700)
-        temp.write_text(json.dumps({"username": username, "remote_ip": remote_ip or "unknown", "iface": iface, "connected_at": stamp}, ensure_ascii=False) + "\n", encoding="utf-8")
+        temp.write_text(json.dumps({"username": username, "remote_ip": remote_ip or "unknown",
+            "iface": iface, "connected_at": stamp, "ppp_pid": pppd_pid}, ensure_ascii=False) + "\n", encoding="utf-8")
         try:
             os.chown(temp, 0, grp.getgrnam("multix").gr_gid)
             os.chmod(temp, 0o640)
@@ -621,7 +633,7 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
             "retried_blocked_sessions": retried}
 
 
-def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net", username=None):
+def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net", username=None, pppd_pid=None):
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return
     # Without the authenticated peer identity, an interface name alone is not
@@ -635,11 +647,28 @@ def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net", usernam
         # PPP interface names are reusable. Ignore a delayed hook from an older peer.
         if row and row["username"] != username:
             return
+        # The authenticated name alone cannot distinguish two consecutive
+        # sessions for the same account. pppd's own PID is stable for the
+        # lifetime of its ip-down hook and prevents an old hook closing a new
+        # session after Linux reuses the pppN interface.
+        if row and row["ppp_pid"] is not None:
+            try:
+                hook_pid = int(pppd_pid)
+            except (TypeError, ValueError):
+                return
+            if hook_pid != row["ppp_pid"]:
+                return
         if marker.exists():
             try:
                 item = json.loads(marker.read_text(encoding="utf-8"))
                 if isinstance(item, dict) and item.get("username") != username:
                     return
+                if isinstance(item, dict) and item.get("ppp_pid") is not None:
+                    try:
+                        if int(pppd_pid) != int(item["ppp_pid"]):
+                            return
+                    except (TypeError, ValueError):
+                        return
             except (OSError, ValueError):
                 pass
         counters = _iface_counters(iface, sysfs_dir)
