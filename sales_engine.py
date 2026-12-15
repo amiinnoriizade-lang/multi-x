@@ -76,6 +76,8 @@ def init_schema(db_path):
             c.execute("ALTER TABLE orders ADD COLUMN fulfillment_started_at INTEGER")
         if "renew_username" not in order_cols:
             c.execute("ALTER TABLE orders ADD COLUMN renew_username TEXT")
+        if "fulfillment_expires_at" not in order_cols:
+            c.execute("ALTER TABLE orders ADD COLUMN fulfillment_expires_at INTEGER")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_authority ON orders(gateway_authority) WHERE gateway_authority IS NOT NULL")
 
 
@@ -250,6 +252,16 @@ def claim_fulfillment(db_path, order_id, stale_after=300):
         c.execute("""UPDATE orders SET status='fulfilling',
             fulfillment_started_at=?,updated_at=? WHERE id=?""",
             (now, now, order_id))
+        if row["fulfillment_expires_at"] is None:
+            base = now
+            if row["renew_username"]:
+                account = c.execute("SELECT expires_at FROM vpn_accounts WHERE username=?",
+                                    (row["renew_username"],)).fetchone()
+                if not account:
+                    raise SalesError("Renewal VPN account no longer exists")
+                base = max(now, int(account["expires_at"] or now))
+            expiry = base + int(row["duration_days"]) * 86400
+            c.execute("UPDATE orders SET fulfillment_expires_at=? WHERE id=?", (expiry, order_id))
         claimed = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes
             FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.id=?""",
             (order_id,)).fetchone()
