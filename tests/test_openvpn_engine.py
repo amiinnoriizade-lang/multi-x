@@ -148,6 +148,16 @@ class OpenVPNEngineTests(unittest.TestCase):
         self.assertIsNotNone(row["ended_at"])
         self.assertEqual((row["rx_bytes"], row["tx_bytes"]), (120, 80))
 
+    def test_renewal_cannot_reenable_disabled_account_with_live_session(self):
+        self.create()
+        ov.session_connect(self.db, "client1", "198.51.100.10", 40001)
+        ov.set_enabled(self.db, "client1", False)
+        with self.assertRaisesRegex(ov.OpenVPNError, "session disconnecting"):
+            ov.renew_account(self.db, "client1", 30, reset_usage=True)
+        ov.session_down(self.db, "client1", "198.51.100.10", 40001)
+        renewed = ov.renew_account(self.db, "client1", 30, reset_usage=True)
+        self.assertGreater(renewed["expires_at"], 0)
+
     def test_zero_quota_means_unlimited_and_zero_renewal_clears_quota(self):
         self.create(quota_bytes=0)
         self.assertIsNone(ov.list_accounts(self.db)[0]["quota_bytes"])
