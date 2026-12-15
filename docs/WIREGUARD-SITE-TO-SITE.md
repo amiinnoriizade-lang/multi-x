@@ -29,15 +29,17 @@ The local tunnel form also has an explicit **عبور ترافیک کاربرا�
 - MULTI-X installs a dedicated routing table and a source-based `ip rule` for that subnet only.
 - The WireGuard config uses `Table = off`; it does not replace the server's own main default route.
 - The WireGuard peer AllowedIPs include `0.0.0.0/0` so selected client destinations can be encrypted. Other host traffic is not selected by this policy rule.
-- The remote server must have the reciprocal peer AllowedIPs set to the exact L2TP client subnet (for example `10.8.0.0/24`). Its Linux forwarding and narrowly-scoped IPv4 NAT policy must also be configured to send that source subnet out to its WAN. Those remote forwarding/NAT rules are not automatically installed by this release.
-- This mode currently supports IPv4 only. Do not select it until the source subnet matches the actual PPP address pool and the remote side is configured.
+- On the receiving server, create the reciprocal WireGuard interface and select **این سرور خروجی اینترنت تونل باشد**. Enter the same client subnet and the real WAN interface name (for example `ens3`). Exit-gateway mode adds that exact subnet to the peer AllowedIPs, enables IPv4 forwarding while the tunnel is up, and installs isolated nftables forward/NAT rules scoped to that subnet and WAN interface.
+- The exit gateway does not override other firewall chains. If an existing host firewall blocks forwarding, its policy must explicitly permit this traffic. The provider UDP port still needs to be opened separately.
+- Exit-gateway mode currently supports IPv4 only. It leaves `net.ipv4.ip_forward=1` enabled after the tunnel is stopped rather than risking disabling forwarding used by another service; the value is re-applied whenever the tunnel starts.
+- The default installer PPP pool is `192.168.42.10-192.168.42.250`, corresponding to `192.168.42.0/24`; verify the actual xl2tpd pool before using the prefilled subnet.
 
 To return to ordinary site-to-site routing, delete the tunnel and recreate it in **شبکه به شبکه** mode. Do not manually add a default route to the host's main table.
 
 ## Safety and limitations
 
 - Default routes (0.0.0.0/0 and ::/0) are rejected. Only explicit routes are accepted; routes overlapping the tunnel transport subnet are rejected.
-- The module currently creates one peer per interface. Multi-peer editing, peer rotation, remote-side forwarding/NAT automation, and full two-server policy acceptance testing are not implemented. Selected-client source routing is IPv4-only and does not change the local server's main default route.
+- The module currently creates one peer per interface. Multi-peer editing, peer rotation, automatic host-firewall integration, and full two-server policy acceptance testing are not implemented. Selected-client source routing is IPv4-only and does not change the local server's main default route.
 - Interface deletion disables its systemd unit, removes its config and stops the interface. Back up configuration securely before deleting.
 - The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
 - Do not expose private keys in support logs or screenshots.
