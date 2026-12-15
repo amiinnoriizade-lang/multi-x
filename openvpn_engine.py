@@ -310,13 +310,22 @@ def disconnect_user(management_socket, username):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(3)
             sock.connect(management_socket)
-            sock.recv(4096)  # management greeting
+            if not sock.recv(4096):
+                return False
             sock.sendall(f"kill cn {username}\n".encode("ascii"))
-            response = sock.recv(4096).decode("utf-8", "replace")
-            return "SUCCESS" in response
+            response = ""
+            while len(response) < 16384:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                response += chunk.decode("utf-8", "replace")
+                if "SUCCESS" in response:
+                    return True
+                if "ERROR" in response:
+                    return False
+            return False
     except OSError:
         return False
-
 
 def poll_accounting(db_path, status_path, management_socket, now=None):
     now = int(time.time()) if now is None else int(now)
