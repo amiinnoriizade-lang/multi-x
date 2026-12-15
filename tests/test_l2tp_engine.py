@@ -31,7 +31,7 @@ class L2TPEngineTests(unittest.TestCase):
 
     def test_long_custom_credentials_and_special_characters(self):
         username = "customer service " + "u" * 200
-        password = 'pass \\ "word" ' + "x" * 500
+        password = 'pass \\ "word" ' + "x" * 210
         created = create_account(self.db, self.chap, "x" * 40, username, password=password)
         self.assertEqual(created["username"], username)
         self.assertEqual(created["password"], password)
@@ -41,6 +41,15 @@ class L2TPEngineTests(unittest.TestCase):
         fields = shlex.split(entry)
         self.assertEqual(fields[0], username)
         self.assertEqual(fields[2], password)
+
+    def test_l2tp_credentials_reject_values_over_pppd_byte_limits(self):
+        too_long_username = "u" * 256
+        with self.assertRaisesRegex(L2TPError, "255 UTF-8 bytes"):
+            create_account(self.db, self.chap, "x" * 40, too_long_username)
+        too_long_password = "p" * 257
+        with self.assertRaisesRegex(L2TPError, "256 UTF-8 bytes"):
+            create_account(self.db, self.chap, "x" * 40, "bounded_password",
+                           password=too_long_password)
 
     def test_duplicate_and_invalid_names_rejected(self):
         with self.assertRaises(L2TPError):
