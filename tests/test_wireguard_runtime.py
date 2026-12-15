@@ -39,7 +39,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
                 "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
                 "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
                 "persistent_keepalive": 25, "traffic_mode": "exit_gateway",
-                "source_subnet": "192.168.42.0/24", "wan_interface": "ens3",
+                "source_subnet": "192.168.42.0/24", "wan_interface": "ens3", "allowed_ips": [],
             }
             def fake_run(args, **kwargs):
                 if args[:2] == ["ip", "link"]:
