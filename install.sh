@@ -33,7 +33,7 @@ for kind, command in checks:
             if network.version == 4 and network.overlaps(target):
                 raise SystemExit(
                     f"L2TP subnet {target} overlaps existing IPv4 {kind} {network}; "
-                    "choose a different subnet before installing."
+                    "use a VPS whose existing network does not overlap this pool."
                 )
             break
 print(f"L2TP subnet {target} does not overlap existing IPv4 routes or interface addresses.")
