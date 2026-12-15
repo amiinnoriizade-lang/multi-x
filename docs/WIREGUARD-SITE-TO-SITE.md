@@ -22,10 +22,22 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 6. Ensure IP forwarding and explicit forwarding policy allow only the desired LAN-to-LAN traffic. Do not add broad any-to-any forwarding rules.
 7. Check the tunnel status in both panels. A nonzero latest handshake and increasing transfer counters indicate peer communication; they do not alone prove end-to-end LAN routing.
 
+## Route only selected L2TP clients through the remote peer (IPv4)
+
+The local tunnel form also has an explicit **عبور ترافیک کاربران انتخاب‌شده** mode. It requires the actual IPv4 PPP client subnet used by xl2tpd/pppd (for example `10.8.0.0/24`). In this mode:
+
+- MULTI-X installs a dedicated routing table and a source-based `ip rule` for that subnet only.
+- The WireGuard config uses `Table = off`; it does not replace the server's own main default route.
+- The WireGuard peer AllowedIPs include `0.0.0.0/0` so selected client destinations can be encrypted. Other host traffic is not selected by this policy rule.
+- The remote server must have the reciprocal peer AllowedIPs set to the exact L2TP client subnet (for example `10.8.0.0/24`). Its Linux forwarding and narrowly-scoped IPv4 NAT policy must also be configured to send that source subnet out to its WAN. Those remote forwarding/NAT rules are not automatically installed by this release.
+- This mode currently supports IPv4 only. Do not select it until the source subnet matches the actual PPP address pool and the remote side is configured.
+
+To return to ordinary site-to-site routing, delete the tunnel and recreate it in **شبکه به شبکه** mode. Do not manually add a default route to the host's main table.
+
 ## Safety and limitations
 
 - Default routes (0.0.0.0/0 and ::/0) are rejected. Only explicit routes are accepted; routes overlapping the tunnel transport subnet are rejected.
-- The module currently creates one peer per interface. Multi-peer editing, peer rotation, route/firewall policy management, NAT, and automatic LAN forwarding are not implemented.
+- The module currently creates one peer per interface. Multi-peer editing, peer rotation, remote-side forwarding/NAT automation, and full two-server policy acceptance testing are not implemented. Selected-client source routing is IPv4-only and does not change the local server's main default route.
 - Interface deletion disables its systemd unit, removes its config and stops the interface. Back up configuration securely before deleting.
 - The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
 - Do not expose private keys in support logs or screenshots.
