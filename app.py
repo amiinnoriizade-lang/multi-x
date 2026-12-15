@@ -738,9 +738,9 @@ async def zarinpal_callback(request: Request):
     if not order:
         return HTMLResponse("<h2>سفارش پرداخت پیدا نشد.</h2>", status_code=404)
     if status != "OK":
-        if order["status"] == "pending":
-            sales_engine.mark_gateway_failed(DB_PATH, order["id"])
-        return HTMLResponse("<h2>پرداخت انجام نشد یا توسط کاربر لغو شد.</h2>")
+        # A browser redirect is not authoritative proof of failure either.
+        # Keep the order pending so a delayed/ambiguous provider settlement can be reconciled.
+        return HTMLResponse("<h2>وضعیت پرداخت از سمت درگاه تأیید نشد. اگر مبلغ کسر شده، سفارش را برای بررسی نگه دارید و با پشتیبانی تماس بگیرید.</h2>")
     merchant = os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID", "")
     try:
         await gateway.verify_zarinpal(DB_PATH, authority, merchant,
