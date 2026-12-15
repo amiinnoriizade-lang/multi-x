@@ -29,8 +29,9 @@ def main():
         if not username:
             l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, hook_pid)
             raise SystemExit("PPP up hook is missing authenticated peer name")
-        # pppd exports its own PID to ip-up. Verify it against /proc and the
-        # expected xl2tpd options before using it, with pppN.pid as primary.
+        # The documented pppd hook environment does not include a PID. Resolve the
+        # owning process from pppN.pid and verify it against /proc; accept an
+        # explicit PPPD_PID only when a custom wrapper supplies one.
         pppd_pid = l2tp_engine._pppd_pid_for_iface(
             iface, PPP_PID_DIR, PROC_DIR, hook_pid
         )
