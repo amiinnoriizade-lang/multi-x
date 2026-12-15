@@ -17,29 +17,34 @@ def main():
     if len(sys.argv) != 2 or sys.argv[1] not in {"up", "down", "poll"}:
         raise SystemExit("usage: accounting.py {up|down|poll}")
     action = sys.argv[1]
-    l2tp_engine.init_schema(DB)
     if action == "up":
-        # Debian's /etc/ppp/ip-up wrapper exports PPP_* variables; pppd
-        # itself exposes the canonical IFNAME/IPREMOTE/PEERNAME variables.
+        # Validate hook identity before touching the database. If schema setup
+        # itself fails, do not leave an authenticated PPP link unaccounted.
         username = os.environ.get("PEERNAME", "")
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         remote_ip = os.environ.get("PPP_REMOTE") or os.environ.get("IPREMOTE", "")
         if not username or not iface:
             raise SystemExit("PPP up hook is missing authenticated peer name or interface")
-        l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip)
+        try:
+            l2tp_engine.init_schema(DB)
+            l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip)
+        except Exception:
+            l2tp_engine._terminate_pppd_iface(iface)
+            raise
     elif action == "down":
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         if not iface:
             raise SystemExit("PPP down hook is missing interface name")
         username = os.environ.get("PEERNAME") or None
+        l2tp_engine.init_schema(DB)
         l2tp_engine.session_down(DB, ONLINE, iface, username=username)
     else:
         if len(SECRET) < 32:
             raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
+        l2tp_engine.init_schema(DB)
         while True:
             l2tp_engine.poll_accounting(DB, CHAP, ONLINE, SECRET)
             time.sleep(max(1, int(os.environ.get("MULTIX_ACCOUNTING_INTERVAL", "2"))))
-
 
 if __name__ == "__main__":
     main()
