@@ -440,6 +440,39 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(rows[1][0], "second_iface_user")
         self.assertIsNone(rows[1][1])
 
+    def test_reused_interface_is_finalized_even_when_new_peer_is_rejected(self):
+        create_account(self.db, self.chap, "x" * 40, "previous_valid_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp46" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "previous_valid_user", "ppp46",
+                   sysfs_dir=str(sysroot))
+        rx.write_text("12")
+        tx.write_text("34")
+
+        with self.assertRaisesRegex(L2TPError, "missing or disabled"):
+            session_up(self.db, str(self.online), "deleted_or_unknown_user", "ppp46",
+                       sysfs_dir=str(sysroot),
+                       pid_dir=str(Path(self.tmp.name) / "no-pids"),
+                       proc_dir=str(Path(self.tmp.name) / "no-proc"))
+
+        with __import__("sqlite3").connect(self.db) as conn:
+            rows = conn.execute(
+                "SELECT username,ended_at,rx_bytes,tx_bytes FROM vpn_sessions WHERE iface='ppp46' ORDER BY id"
+            ).fetchall()
+            used = conn.execute(
+                "SELECT used_bytes FROM vpn_accounts WHERE username='previous_valid_user'"
+            ).fetchone()[0]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][0], "previous_valid_user")
+        self.assertIsNotNone(rows[0][1])
+        self.assertEqual((rows[0][2], rows[0][3]), (12, 34))
+        self.assertEqual(used, 46)
+        self.assertFalse((self.online / "ppp46").exists())
+
     def test_legacy_unique_interface_schema_is_migrated(self):
         import sqlite3
         legacy_db = str(Path(self.tmp.name) / "legacy.sqlite")
