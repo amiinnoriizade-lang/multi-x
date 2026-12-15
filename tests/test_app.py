@@ -114,6 +114,38 @@ class PanelTests(unittest.TestCase):
         })
         self.assertEqual(restore.status_code, 200, restore.text)
 
+    def test_openvpn_account_api_lifecycle(self):
+        created = self.client.post("/api/openvpn/accounts", headers=self.headers(), json={
+            "username": "openvpn_api_user", "password": "client-secret",
+            "max_connections": 3, "quota_gb": 1.5, "expiry_days": 30
+        })
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(created.json()["credentials"]["max_connections"], 3)
+        listed = self.client.get("/api/openvpn/accounts")
+        account = next(x for x in listed.json()["accounts"] if x["username"] == "openvpn_api_user")
+        self.assertEqual(account["max_connections"], 3)
+        renewed = self.client.post("/api/openvpn/accounts/openvpn_api_user/renew",
+            headers=self.headers(), json={"add_days": 10, "clear_quota": True, "reset_usage": True})
+        self.assertEqual(renewed.status_code, 200, renewed.text)
+        self.assertIsNone(renewed.json()["quota_bytes"])
+        disabled = self.client.post("/api/openvpn/accounts/openvpn_api_user/enabled",
+            headers=self.headers(), json={"enabled": False})
+        self.assertEqual(disabled.status_code, 200, disabled.text)
+        enabled = self.client.post("/api/openvpn/accounts/openvpn_api_user/enabled",
+            headers=self.headers(), json={"enabled": True})
+        self.assertEqual(enabled.status_code, 200, enabled.text)
+        deleted = self.client.delete("/api/openvpn/accounts/openvpn_api_user",
+            headers=self.headers())
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+
+    def test_openvpn_profile_download_is_admin_only(self):
+        profile = Path(_TMP.name) / "client.ovpn"
+        profile.write_text("client\\nremote vpn.example 1194 udp\\n", encoding="utf-8")
+        with patch.dict(os.environ, {"MULTIX_OPENVPN_CLIENT_PROFILE": str(profile)}):
+            response = self.client.get("/api/openvpn/client-profile")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("remote vpn.example", response.text)
+
     def test_l2tp_account_api_lifecycle(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             created = self.client.post("/api/vpn/accounts", headers=self.headers(), json={
