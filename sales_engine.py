@@ -383,11 +383,17 @@ def sales_summary(db_path):
             GROUP BY currency,payment_method ORDER BY currency,payment_method""").fetchall()
         customer_count = c.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
         plan_count = c.execute("SELECT COUNT(*) FROM plans WHERE active=1").fetchone()[0]
+        review_queue = c.execute("""SELECT COUNT(*) FROM orders
+            WHERE status='review' AND payment_method='card_transfer'""").fetchone()[0]
+        review_rows = c.execute("""SELECT decision,COUNT(*) AS decisions_count
+            FROM payment_reviews GROUP BY decision ORDER BY decision""").fetchall()
     return {
         "orders_by_status": {r["status"]: int(r["orders_count"]) for r in status_rows},
         "collected_revenue": [dict(r) for r in revenue_rows],
         "customers": int(customer_count),
         "active_plans": int(plan_count),
+        "manual_review_queue": int(review_queue),
+        "payment_review_decisions": {r["decision"]: int(r["decisions_count"]) for r in review_rows},
     }
 
 
