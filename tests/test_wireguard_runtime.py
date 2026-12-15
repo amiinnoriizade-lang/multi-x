@@ -11,7 +11,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             data = {
                 "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
-                "peer_public_key": "cH" + "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+                "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
                 "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
                 "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
                 "persistent_keepalive": 25,
