@@ -406,8 +406,12 @@ def main():
     status = os.environ.get("MULTIX_OPENVPN_STATUS", "/run/multi-x-openvpn/status.log")
     management = os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x-openvpn/mgmt.sock")
     init_schema(db)
+    last_warning = 0.0
     while True:
-        poll_accounting(db, status, management)
+        result = poll_accounting(db, status, management)
+        if not result["status_available"] and time.monotonic() - last_warning >= 30:
+            print("OpenVPN status file is unavailable; traffic quota sampling is paused", file=sys.stderr)
+            last_warning = time.monotonic()
         time.sleep(max(1, int(os.environ.get("MULTIX_OPENVPN_ACCOUNTING_INTERVAL", "2"))))
 
 
