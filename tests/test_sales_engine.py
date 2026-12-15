@@ -197,5 +197,29 @@ class SalesEngineTests(unittest.TestCase):
         self.assertNotIn("stored_path", rows[0])
         self.assertEqual(len(sales_engine.customer_orders(self.db, self.customer["id"], 1)), 1)
 
+    def test_manual_review_decisions_persist_reviewer_and_note(self):
+        approved_order = create_order(
+            self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        attach_receipt(self.db, approved_order["id"], "/private/approved.png", "1" * 64)
+        approve_manual(self.db, approved_order["id"], reviewer="admin-web", note="رسید معتبر")
+        approved = list_orders(self.db)[0]
+        self.assertEqual(approved["review_decision"], "approved")
+        self.assertEqual(approved["reviewed_by"], "admin-web")
+        self.assertEqual(approved["review_note"], "رسید معتبر")
+        self.assertIsNotNone(approved["reviewed_at"])
+        approve_manual(self.db, approved_order["id"], reviewer="admin-retry")
+        self.assertEqual(len([r for r in list_orders(self.db) if r["id"] == approved_order["id"]]), 1)
+        rejected_order = create_order(
+            self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        attach_receipt(self.db, rejected_order["id"], "/private/rejected.png", "2" * 64)
+        reject_manual(self.db, rejected_order["id"], reviewer="123456", note="مبلغ مغایر است")
+        rejected = next(r for r in list_orders(self.db) if r["id"] == rejected_order["id"])
+        self.assertEqual(rejected["review_decision"], "rejected")
+        self.assertEqual(rejected["reviewed_by"], "123456")
+        self.assertEqual(rejected["review_note"], "مبلغ مغایر است")
+        summary = sales_engine.sales_summary(self.db)
+        self.assertEqual(summary["manual_review_queue"], 0)
+        self.assertEqual(summary["payment_review_decisions"], {"approved": 1, "rejected": 1})
+
 if __name__ == "__main__":
     unittest.main()
