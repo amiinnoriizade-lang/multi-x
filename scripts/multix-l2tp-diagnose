@@ -19,6 +19,17 @@ for path in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf \
             /etc/multi-x/openvpn/server.crt /etc/multi-x/openvpn/server.key \
             /etc/multi-x/openvpn/ta.key /etc/multi-x/openvpn/client-template.ovpn; do file "$path"; done
 
+if [[ -s /var/lib/multi-x-openvpn/openvpn.sqlite3 ]]; then
+  pass "Dedicated OpenVPN account database exists"
+else
+  fail "Dedicated OpenVPN account database is missing"
+fi
+if [[ "$(stat -c '%a:%G' /var/lib/multi-x-openvpn/openvpn.sqlite3 2>/dev/null)" == "660:multix-openvpn" ]]; then
+  pass "OpenVPN database permissions and group are correct"
+else
+  fail "OpenVPN database must be mode 0660 and group multix-openvpn"
+fi
+
 for hook in /opt/multi-x/scripts/multix-openvpn-auth /opt/multi-x/scripts/multix-openvpn-connect /opt/multi-x/scripts/multix-openvpn-disconnect; do
   [[ -x "$hook" ]] && pass "OpenVPN hook $hook is executable" || fail "OpenVPN hook $hook is missing or not executable"
 done
