@@ -377,7 +377,8 @@ def mark_gateway_failed(db_path, order_id):
 
 
 def sales_summary(db_path):
-    """Return status counts and collected revenue without mixing currencies."""
+    """Return verified revenue totals and daily UTC collections without mixing currencies."""
+    cutoff = int(time.time()) - 30 * 86400
     with connect(db_path) as c:
         status_rows = c.execute(
             "SELECT status,COUNT(*) AS orders_count FROM orders GROUP BY status"
@@ -392,6 +393,14 @@ def sales_summary(db_path):
             WHERE status='review' AND payment_method='card_transfer'""").fetchone()[0]
         review_rows = c.execute("""SELECT decision,COUNT(*) AS decisions_count
             FROM payment_reviews GROUP BY decision ORDER BY decision""").fetchall()
+        daily_rows = c.execute("""SELECT strftime('%Y-%m-%d',COALESCE(paid_at,updated_at),'unixepoch') AS day_utc,
+            currency,payment_method,COUNT(*) AS orders_count,
+            COALESCE(SUM(amount_minor),0) AS amount_minor
+            FROM orders
+            WHERE status IN ('paid','fulfilling','fulfilled')
+              AND COALESCE(paid_at,updated_at)>=?
+            GROUP BY day_utc,currency,payment_method
+            ORDER BY day_utc DESC,currency,payment_method""", (cutoff,)).fetchall()
     return {
         "orders_by_status": {r["status"]: int(r["orders_count"]) for r in status_rows},
         "collected_revenue": [dict(r) for r in revenue_rows],
@@ -399,6 +408,7 @@ def sales_summary(db_path):
         "active_plans": int(plan_count),
         "manual_review_queue": int(review_queue),
         "payment_review_decisions": {r["decision"]: int(r["decisions_count"]) for r in review_rows},
+        "daily_collected_revenue_utc": [dict(r) for r in daily_rows],
     }
 
 
