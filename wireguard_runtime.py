@@ -68,6 +68,7 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
             # systemd may have started the link before reporting a later failure.
             try:
                 _run(["systemctl", "stop", "multi-x-wireguard@" + config["interface"] + ".service"], check=False)
+                _run(["wg-quick", "down", str(path)], check=False)
             except Exception:
                 pass
             path.unlink(missing_ok=True)
