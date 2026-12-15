@@ -28,7 +28,7 @@ def main():
         if not iface:
             raise SystemExit("PPP up hook is missing interface name")
         if not username:
-            l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR)
+            l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, pppd_pid)
             raise SystemExit("PPP up hook is missing authenticated peer name")
         try:
             # ip-up.d is launched through run-parts on Debian/Ubuntu, so
@@ -36,7 +36,7 @@ def main():
             # from pppN.pid and verify its /proc command line instead.
             pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR, os.environ.get("PPPD_PID"))
             if pppd_pid is None:
-                l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR)
+                l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, os.environ.get("PPPD_PID"))
                 raise SystemExit("PPP up hook cannot verify the owning pppd process")
             l2tp_engine.init_schema(DB)
             l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip, pppd_pid=pppd_pid)
