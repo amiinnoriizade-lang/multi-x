@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euxo pipefail
+set -euo pipefail
 
 engine=systemd/multi-x-engine.service
 accounting=systemd/multi-x-accounting.service
@@ -35,8 +35,8 @@ grep -Fxq 'User=root' "$openvpn"
 grep -Fxq 'UMask=0007' "$openvpn"
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn"
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn_accounting"
-grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x-openvpn$' "$openvpn"
-grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x-openvpn$' "$openvpn_accounting"
+grep -Fxq 'ReadWritePaths=/var/lib/multi-x-openvpn /run/multi-x-openvpn' "$openvpn"
+grep -Fxq 'ReadWritePaths=/var/lib/multi-x-openvpn /run/multi-x-openvpn' "$openvpn_accounting"
 grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x$' "$web"
 ! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn"
 ! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn_accounting"
