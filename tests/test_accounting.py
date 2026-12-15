@@ -41,10 +41,10 @@ class AccountingHookTests(unittest.TestCase):
              patch.object(accounting.l2tp_engine, "session_up") as up, \
              patch.object(accounting.l2tp_engine, "init_schema"), \
              patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp44",
-                                     "MULTIX_PPPD_PID": "9999"}, clear=True), \
+                                     "PPPD_PID": "9999"}, clear=True), \
              patch.object(sys, "argv", ["accounting.py", "up"]):
             accounting.main()
-        pid_lookup.assert_called_once_with("ppp44", accounting.PPP_PID_DIR, accounting.PROC_DIR)
+        pid_lookup.assert_called_once_with("ppp44", accounting.PPP_PID_DIR, accounting.PROC_DIR, "9999")
         up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp44", "",
                                    pppd_pid=4321)
 
@@ -56,7 +56,7 @@ class AccountingHookTests(unittest.TestCase):
                                      "MULTIX_PPPD_PID": "9999"}, clear=True), \
              patch.object(sys, "argv", ["accounting.py", "down"]):
             accounting.main()
-        pid_lookup.assert_called_once_with("ppp45", accounting.PPP_PID_DIR, accounting.PROC_DIR)
+        pid_lookup.assert_called_once_with("ppp45", accounting.PPP_PID_DIR, accounting.PROC_DIR, "9999")
         down.assert_called_once_with(accounting.DB, accounting.ONLINE, "ppp45",
                                      username="client", pppd_pid=4322)
 
