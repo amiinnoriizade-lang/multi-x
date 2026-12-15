@@ -467,6 +467,31 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["disconnect_quota"])
         kill.assert_called_once()
 
+    def test_reset_usage_renewal_resets_live_session_counter_baselines(self):
+        create_account(self.db, self.chap, "x" * 40, "renew_active_usage", quota_bytes=100)
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp52" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "renew_active_usage", "ppp52",
+                   sysfs_dir=str(sysroot))
+        rx.write_text("40")
+        tx.write_text("10")
+
+        renew_account(self.db, "renew_active_usage", add_days=30, quota_bytes=200,
+                      reset_usage=True, sysfs_dir=str(sysroot))
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                        sysfs_dir=str(sysroot))
+        self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 0)
+
+        rx.write_text("55")
+        tx.write_text("20")
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                        sysfs_dir=str(sysroot))
+        self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 25)
+
     def test_poll_does_not_disable_account_renewed_after_stale_quota_snapshot(self):
         import sqlite3
         import l2tp_engine
