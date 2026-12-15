@@ -42,6 +42,14 @@ class L2TPSubnetPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "overlaps existing IPv4 address"):
             self.run_preflight(addresses="2: eth0 inet 192.168.42.10/24 brd 192.168.42.255 scope global eth0")
 
+    def test_detects_openvpn_route_overlap(self):
+        with self.assertRaisesRegex(SystemExit, "OpenVPN subnet 10.8.0.0/24 overlaps existing IPv4 route"):
+            self.run_preflight(routes="10.8.0.0/24 dev eth0")
+
+    def test_detects_openvpn_interface_address_overlap(self):
+        with self.assertRaisesRegex(SystemExit, "OpenVPN subnet 10.8.0.0/24 overlaps existing IPv4 address"):
+            self.run_preflight(addresses="2: eth0 inet 10.8.0.10/24 scope global eth0")
+
     def test_accepts_non_overlapping_routes_and_addresses(self):
         self.run_preflight(
             routes="default via 203.0.113.1 dev eth0\n203.0.113.0/24 dev eth0",
