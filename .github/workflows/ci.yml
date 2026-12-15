@@ -13,6 +13,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y openvpn
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -23,7 +24,7 @@ jobs:
       - run: bash tests/test_installer_preflight.sh
       - run: bash tests/test_systemd_units.sh
       - run: bash tests/test_docs.sh
-      - run: python -m compileall -q app.py l2tp_engine.py sales_engine.py fulfillment.py accounting.py telegram_bot.py privileged_client.py privileged_engine.py gateway.py wireguard_engine.py wireguard_runtime.py wireguard_boot.py
+      - run: python -m compileall -q app.py l2tp_engine.py openvpn_engine.py sales_engine.py fulfillment.py accounting.py telegram_bot.py privileged_client.py privileged_engine.py gateway.py wireguard_engine.py wireguard_runtime.py wireguard_boot.py
       - run: python -m unittest discover -s tests -v
         env:
           MULTIX_SESSION_SECRET: ci-test-secret-ci-test-secret-ci-test-secret
