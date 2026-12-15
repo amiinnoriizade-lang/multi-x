@@ -170,5 +170,29 @@ class SalesEngineTests(unittest.TestCase):
         self.assertEqual(links, 1)
         self.assertEqual(len(sales_engine.customer_accounts(self.db, self.customer["id"])), 1)
 
+    def test_customer_order_history_includes_renewals_but_not_other_customers(self):
+        original = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        mark_gateway_paid(self.db, original["id"], "test", "history-original", True)
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("""INSERT INTO vpn_accounts(username,password_hash,enabled,expires_at,quota_bytes,used_bytes,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                ("history-vpn", "never-return-this-hash", 1, 2000000000, 1000000, 100, 1, 1))
+            conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                         (original["id"], "history-vpn", 1))
+        renewal = create_order(self.db, self.customer["id"], self.plan["id"],
+                               "card_transfer", renew_username="history-vpn")
+        attach_receipt(self.db, renewal["id"], "/private/history.png", "e" * 64)
+        other = upsert_customer(self.db, "991144", "other-history", "Other")
+        create_order(self.db, other["id"], self.plan["id"], "gateway")
+        rows = sales_engine.customer_orders(self.db, self.customer["id"])
+        self.assertEqual([x["id"] for x in rows], [renewal["id"], original["id"]])
+        self.assertEqual(rows[0]["renew_username"], "history-vpn")
+        self.assertEqual(rows[0]["status"], "review")
+        self.assertIsNotNone(rows[0]["receipt_submitted_at"])
+        self.assertEqual(rows[1]["vpn_username"], "history-vpn")
+        self.assertNotIn("password_hash", rows[0])
+        self.assertNotIn("stored_path", rows[0])
+        self.assertEqual(len(sales_engine.customer_orders(self.db, self.customer["id"], 1)), 1)
+
 if __name__ == "__main__":
     unittest.main()
