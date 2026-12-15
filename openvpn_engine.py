@@ -44,7 +44,7 @@ def init_schema(db_path):
         )""")
         c.execute("""CREATE TABLE IF NOT EXISTS openvpn_sessions(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_key TEXT NOT NULL UNIQUE,
+            session_key TEXT NOT NULL,
             username TEXT NOT NULL,
             remote_address TEXT NOT NULL,
             connected_at INTEGER NOT NULL,
@@ -55,6 +55,8 @@ def init_schema(db_path):
             last_tx_bytes INTEGER NOT NULL DEFAULT 0,
             last_seen_at INTEGER NOT NULL
         )""")
+        c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_openvpn_sessions_active_key
+                     ON openvpn_sessions(session_key) WHERE ended_at IS NULL""")
         c.execute("""CREATE INDEX IF NOT EXISTS idx_openvpn_sessions_active_user
                      ON openvpn_sessions(username,ended_at)""")
 
@@ -193,9 +195,8 @@ def renew_account(db_path, username, add_days, quota_bytes=None, reset_usage=Fal
         c.execute("""UPDATE openvpn_accounts SET expires_at=?,quota_bytes=?,used_bytes=?,enabled=1,updated_at=?
                      WHERE username=?""",
                   (expiry, next_quota, next_used, now, username))
-        if reset_usage:
-            c.execute("""UPDATE openvpn_sessions SET last_rx_bytes=rx_bytes,last_tx_bytes=tx_bytes
-                         WHERE username=? AND ended_at IS NULL""", (username,))
+        # The last sampled absolute counters remain the baseline. The next
+        # poll charges only bytes transferred after this renewal transaction.
     return {"username": username, "expires_at": expiry,
             "quota_bytes": next_quota, "used_bytes": next_used}
 
