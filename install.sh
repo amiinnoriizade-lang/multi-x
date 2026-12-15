@@ -329,6 +329,7 @@ sysctl --system
 for rule in \
   "-p udp --dport 500 -m comment --comment MULTI-X -j ACCEPT" \
   "-p udp --dport 4500 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p udp --dport 1194 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 80 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 443 -m comment --comment MULTI-X -j ACCEPT"; do
   # shellcheck disable=SC2086
@@ -338,6 +339,9 @@ iptables -C INPUT -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment 
 iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT
 iptables -C FORWARD -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT
 iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
+iptables -C FORWARD -i tun0 -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i tun0 -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT
+iptables -C FORWARD -i "$WAN_IF" -o tun0 -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null || iptables -I FORWARD 1 -i "$WAN_IF" -o tun0 -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT
+iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
 netfilter-persistent save
 
 install -m 0644 systemd/multi-x-wireguard@.service /etc/systemd/system/multi-x-wireguard@.service
@@ -345,6 +349,8 @@ install -m 0644 systemd/multi-x-wireguard-boot.service /etc/systemd/system/multi
 install -m 0644 systemd/multi-x-engine.service /etc/systemd/system/multi-x-engine.service
 install -m 0644 systemd/multi-x-web.service /etc/systemd/system/multi-x-web.service
 install -m 0644 systemd/multi-x-accounting.service /etc/systemd/system/multi-x-accounting.service
+install -m 0644 systemd/multi-x-openvpn.service /etc/systemd/system/multi-x-openvpn.service
+install -m 0644 systemd/multi-x-openvpn-accounting.service /etc/systemd/system/multi-x-openvpn-accounting.service
 install -m 0644 systemd/multi-x-bot.service /etc/systemd/system/multi-x-bot.service
 cat > /etc/nginx/sites-available/multi-x <<EOF
 server {
@@ -371,6 +377,8 @@ systemctl daemon-reload
 systemctl enable strongswan-starter xl2tpd
 systemctl restart strongswan-starter xl2tpd
 systemctl enable --now multi-x-engine multi-x-accounting multi-x-web nginx multi-x-wireguard-boot
+systemctl enable --now multi-x-openvpn
+systemctl enable --now multi-x-openvpn-accounting
 if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
