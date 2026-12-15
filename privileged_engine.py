@@ -61,8 +61,7 @@ class Handler(socketserver.StreamRequestHandler):
             response = {"ok": True, "data": result}
         except Exception as exc:
             response = {"ok": False, "error": str(exc)[:300]}
-        self.wfile.write(json.dumps(response, separators=(",", ":")).encode() + b"
-")
+        self.wfile.write(json.dumps(response, separators=(",", ":")).encode() + b"\n")
 
 
 class Server(socketserver.ThreadingUnixStreamServer):
