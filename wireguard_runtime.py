@@ -56,6 +56,7 @@ def prepare_tunnel_key(interface, config_dir="/etc/multi-x/wireguard"):
         if not key_path.is_file():
             raise WireGuardRuntimeError("Pending key path is not a regular file")
         private_key = key_path.read_text(encoding="ascii").strip()
+        os.chmod(key_path, 0o600)
     else:
         private_key = _run(["wg", "genkey"]).stdout.strip()
         if not private_key:
