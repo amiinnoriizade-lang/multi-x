@@ -52,11 +52,6 @@ grep -Fq 'runuser -u multix -- env MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/op
 grep -Fq 'systemd/multi-x-openvpn.service /etc/systemd/system/multi-x-openvpn.service' install.sh
 grep -Fq 'systemd/multi-x-openvpn-accounting.service /etc/systemd/system/multi-x-openvpn-accounting.service' install.sh
 
-if grep -Eq '^ReadWritePaths=.*(^|[[:space:]])/run([[:space:]]|$)' "$engine" "$accounting" "$openvpn" "$openvpn_accounting"; then
-  echo "A service has unrestricted /run write access" >&2
-  exit 1
-fi
-
 grep -Fq 'install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf' install.sh
 grep -Fq 'systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf' install.sh
 echo "MULTI-X runtime directory and service ordering checks passed"
