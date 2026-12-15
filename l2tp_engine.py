@@ -406,6 +406,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     counters = _iface_counters(iface, sysfs_dir) or (0, 0)
     now = int(time.time())
     stamp = connected_at or time.strftime("%F %T", time.localtime(now))
+    previous = None
     try:
         with connect(db_path) as c:
             # A Linux PPP interface name can be reused immediately. Finalize any
@@ -441,6 +442,11 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
         # accounting session if the database is unavailable or corrupt.
         _terminate_pppd_iface(iface, pid_dir, proc_dir)
         raise
+    if previous:
+        try:
+            (Path(online_dir) / iface).unlink()
+        except FileNotFoundError:
+            pass
     if rejection:
         _terminate_pppd_iface(iface, pid_dir, proc_dir)
         raise L2TPError(rejection)
