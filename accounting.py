@@ -19,10 +19,19 @@ def main():
     action = sys.argv[1]
     l2tp_engine.init_schema(DB)
     if action == "up":
-        l2tp_engine.session_up(DB, ONLINE, os.environ.get("PEERNAME", ""),
-            os.environ.get("PPP_IFACE", ""), os.environ.get("PPP_REMOTE", ""))
+        # Debian's /etc/ppp/ip-up wrapper exports PPP_* variables; pppd
+        # itself exposes the canonical IFNAME/IPREMOTE/PEERNAME variables.
+        username = os.environ.get("PEERNAME", "")
+        iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
+        remote_ip = os.environ.get("PPP_REMOTE") or os.environ.get("IPREMOTE", "")
+        if not username or not iface:
+            raise SystemExit("PPP up hook is missing authenticated peer name or interface")
+        l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip)
     elif action == "down":
-        l2tp_engine.session_down(DB, ONLINE, os.environ.get("PPP_IFACE", ""))
+        iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
+        if not iface:
+            raise SystemExit("PPP down hook is missing interface name")
+        l2tp_engine.session_down(DB, ONLINE, iface)
     else:
         if len(SECRET) < 32:
             raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
