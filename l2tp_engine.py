@@ -431,10 +431,6 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
                     # Do not keep the previous active row after its interface has
                     # been reused; the rejected new PPP process is terminated below.
                     pass
-            else:
-                c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
-                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
-                    (username, iface, remote_ip, now, counters[0], counters[1]))
     except Exception:
         # Never leave an authenticated PPP link online without a durable
         # accounting session if the database is unavailable or corrupt.
