@@ -401,17 +401,41 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
     return {"status_available": status_available, "counter_updates": updates,
             "disabled_accounts": disabled, "disconnected_accounts": disconnected}
 
-def recover_sessions(db_path, status_path, management_socket, now=None):
+def recover_sessions(db_path, status_path, management_socket=None, now=None):
     """Finalize DB sessions left by a previous OpenVPN daemon instance."""
     now = int(time.time()) if now is None else int(now)
-    if parse_status(status_path) is not None:
-        # Capture the final status snapshot before the service removes it.
-        poll_accounting(db_path, status_path, management_socket, now=now)
+    clients = parse_status(status_path)
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
+        if clients is not None:
+            # Only update sessions already recorded by client-connect. Do not
+            # recreate rows from a possibly stale status snapshot.
+            for key, client in clients.items():
+                row = c.execute(
+                    "SELECT * FROM openvpn_sessions WHERE session_key=? AND ended_at IS NULL",
+                    (key,),
+                ).fetchone()
+                if not row:
+                    continue
+                rx_delta = max(0, client["rx_bytes"] - row["last_rx_bytes"])
+                tx_delta = max(0, client["tx_bytes"] - row["last_tx_bytes"])
+                c.execute("""UPDATE openvpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                             last_rx_bytes=MAX(last_rx_bytes,?),last_tx_bytes=MAX(last_tx_bytes,?),
+                             last_seen_at=? WHERE id=?""",
+                          (rx_delta, tx_delta, client["rx_bytes"], client["tx_bytes"], now, row["id"]))
+                if rx_delta or tx_delta:
+                    c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                              (rx_delta + tx_delta, now, row["username"]))
+        accounts = c.execute("""SELECT username,expires_at,quota_bytes,used_bytes
+            FROM openvpn_accounts WHERE enabled=1""").fetchall()
+        for account in accounts:
+            expired = account["expires_at"] is not None and account["expires_at"] <= now
+            exhausted = account["quota_bytes"] is not None and account["used_bytes"] >= account["quota_bytes"]
+            if expired or exhausted:
+                c.execute("UPDATE openvpn_accounts SET enabled=0,updated_at=? WHERE username=?",
+                          (now, account["username"]))
         c.execute("""UPDATE openvpn_sessions SET ended_at=?,last_seen_at=?
                      WHERE ended_at IS NULL""", (now, now))
-
 
 def main():
     import os
