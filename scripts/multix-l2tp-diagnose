@@ -39,7 +39,7 @@ else
   fail "OpenVPN tun0 interface is missing"
 fi
 
-if [[ -S /run/multi-x/openvpn/mgmt.sock ]]; then
+if [[ -S /run/multi-x-openvpn/mgmt.sock ]]; then
   pass "OpenVPN management socket exists"
 else
   warn "OpenVPN management socket is not present"
