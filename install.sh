@@ -73,7 +73,7 @@ echo
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp wireguard-tools nftables iptables iptables-persistent
+apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter libstrongswan-standard-plugins xl2tpd ppp wireguard-tools nftables iptables iptables-persistent
 
 WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 [[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
