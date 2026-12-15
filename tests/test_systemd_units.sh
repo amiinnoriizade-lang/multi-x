@@ -41,7 +41,10 @@ grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
 grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
 grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
 grep -Eq '^ReadWritePaths=.* /run/multi-x-openvpn$' "$openvpn_accounting"
-grep -Fxq 'd /run/multi-x-openvpn 0700 multix multix - -' "$tmpfiles"
+grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
+grep -Fq 'user multi-x-openvpn' install.sh
+grep -Fq 'group multix-openvpn' install.sh
+grep -Fq 'install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn' install.sh
 grep -Fq 'systemd/multi-x-openvpn.service /etc/systemd/system/multi-x-openvpn.service' install.sh
 grep -Fq 'systemd/multi-x-openvpn-accounting.service /etc/systemd/system/multi-x-openvpn-accounting.service' install.sh
 
