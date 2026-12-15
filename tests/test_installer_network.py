@@ -31,7 +31,7 @@ class L2TPSubnetPreflightTests(unittest.TestCase):
             output = routes if "route" in command else addresses
             return SimpleNamespace(returncode=0, stdout=output, stderr="")
         namespace = load_preflight()
-        with patch.object(namespace["subprocess"], "run", side_effect=fake_run):
+        with patch.object(subprocess, "run", side_effect=fake_run):
             namespace["check_l2tp_subnet_is_free"]()
 
     def test_detects_local_route_with_leading_route_type(self):
