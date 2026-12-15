@@ -64,20 +64,27 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
         os.replace(temporary, path)
         os.chmod(path, 0o600)
         if config["traffic_mode"] == "exit_gateway":
-            nft_fd, nft_temporary = tempfile.mkstemp(prefix=".multix-nft-", dir=str(directory), text=True)
+            nft_temporary = None
             try:
+                nft_fd, nft_temporary = tempfile.mkstemp(prefix=".multix-nft-", dir=str(directory), text=True)
                 os.fchmod(nft_fd, 0o600)
                 with os.fdopen(nft_fd, "w", encoding="utf-8") as nft_stream:
                     nft_stream.write(config_engine.render_nft_policy(config))
                     nft_stream.flush()
                     os.fsync(nft_stream.fileno())
                 os.replace(nft_temporary, nft_path)
+                nft_temporary = None
                 os.chmod(nft_path, 0o600)
+            except Exception:
+                path.unlink(missing_ok=True)
+                nft_path.unlink(missing_ok=True)
+                raise
             finally:
-                try:
-                    os.unlink(nft_temporary)
-                except FileNotFoundError:
-                    pass
+                if nft_temporary:
+                    try:
+                        os.unlink(nft_temporary)
+                    except FileNotFoundError:
+                        pass
         try:
             _run(["systemctl", "start", "multi-x-wireguard@" + config["interface"] + ".service"])
         except Exception:
