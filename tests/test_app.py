@@ -179,8 +179,8 @@ class PanelTests(unittest.TestCase):
             "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
             "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
             "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
-            "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
-            "persistent_keepalive": 25,
+            "allowed_ips": ["192.168.50.0/24"], "traffic_mode": "site_to_site",
+            "source_subnet": "", "listen_port": 51820, "persistent_keepalive": 25,
         }
         denied = self.client.post("/api/wireguard/tunnels", json=config)
         self.assertEqual(denied.status_code, 403)
