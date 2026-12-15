@@ -129,7 +129,7 @@ class L2TPEngineTests(unittest.TestCase):
         set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", False)
         with self.assertRaisesRegex(L2TPError, "still disconnecting"):
             set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", True)
-        session_down(self.db, str(self.online), "ppp51", sysfs_dir=str(sysroot))
+        session_down(self.db, str(self.online), "ppp51", sysfs_dir=str(sysroot), username="reenable_after_disconnect")
         enabled = set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", True)
         self.assertTrue(enabled["changed"])
         self.assertTrue(enabled["password"])
@@ -207,7 +207,7 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["quota_user"])
         self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 110)
         self.assertNotIn("quota_user l2tp-server", Path(self.chap).read_text())
-        session_down(self.db, str(self.online), "ppp0", sysfs_dir=sysfs)
+        session_down(self.db, str(self.online), "ppp0", sysfs_dir=sysfs, username="quota_user")
         with __import__("sqlite3").connect(self.db) as conn:
             ended = conn.execute("SELECT ended_at FROM vpn_sessions WHERE iface='ppp0'").fetchone()[0]
         self.assertIsNotNone(ended)
@@ -252,7 +252,7 @@ class L2TPEngineTests(unittest.TestCase):
 
         def run_down():
             try:
-                session_down(self.db, str(self.online), "ppp48", sysfs_dir=str(sysroot))
+                session_down(self.db, str(self.online), "ppp48", sysfs_dir=str(sysroot), username="concurrent_account")
             except Exception as exc:
                 errors.append(exc)
             finally:
@@ -300,7 +300,7 @@ class L2TPEngineTests(unittest.TestCase):
         tx.write_text("7")
         poll_accounting(self.db, self.chap, str(self.online), "x" * 40, sysfs_dir=sysfs)
         self.assertEqual(list_accounts(self.db)[0]["used_bytes"], 312)
-        session_down(self.db, str(self.online), "ppp7", sysfs_dir=sysfs)
+        session_down(self.db, str(self.online), "ppp7", sysfs_dir=sysfs, username="reset_user")
 
     def test_poll_closes_session_when_ppp_interface_disappears(self):
         create_account(self.db, self.chap, "x" * 40, "drop_user")
@@ -656,7 +656,7 @@ class L2TPEngineTests(unittest.TestCase):
             create_account(self.db, self.chap, "x" * 40, "reused_after_delete")
         rx.write_text("25")
         tx.write_text("50")
-        session_down(self.db, str(self.online), "ppp50", sysfs_dir=str(sysroot))
+        session_down(self.db, str(self.online), "ppp50", sysfs_dir=str(sysroot), username="reused_after_delete")
         recreated = create_account(self.db, self.chap, "x" * 40, "reused_after_delete")
         self.assertEqual(recreated["username"], "reused_after_delete")
 
@@ -847,6 +847,24 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(Path(self.chap).read_text(), before)
         self.assertTrue(any(x["username"] == "commit_disable" for x in list_accounts(self.db)))
 
+
+    def test_down_hook_without_peer_identity_leaves_session_and_marker_untouched(self):
+        create_account(self.db, self.chap, "x" * 40, "identity_required_user")
+        sysroot = Path(self.tmp.name) / "sys-no-peer"
+        stats = sysroot / "ppp55" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "identity_required_user", "ppp55",
+                   sysfs_dir=str(sysroot))
+
+        session_down(self.db, str(self.online), "ppp55", sysfs_dir=str(sysroot))
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp55'"
+            ).fetchone()[0]
+        self.assertIsNone(ended)
+        self.assertTrue((self.online / "ppp55").exists())
 
     def test_delayed_old_peer_down_hook_cannot_close_reused_interface(self):
         create_account(self.db, self.chap, "x" * 40, "old_peer")
