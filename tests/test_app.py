@@ -1,4 +1,7 @@
 import os
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +61,17 @@ class PanelTests(unittest.TestCase):
         if action == "fulfill":
             return fulfillment.fulfill_paid_order(app.DB_PATH, chap, app.SECRET, args["order_id"])
         raise AssertionError(action)
+
+    def test_inline_dashboard_javascript_has_valid_syntax(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is unavailable")
+        scripts = re.findall(r"<script>(.*?)</script>", app.PAGE, re.DOTALL)
+        self.assertTrue(scripts)
+        path = Path(_TMP.name) / "dashboard-inline.js"
+        path.write_text(scripts[-1], encoding="utf-8")
+        checked = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_account_list_renders_live_session_details(self):
         self.assertIn("نشست‌های فعال", app.PAGE)
