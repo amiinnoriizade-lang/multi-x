@@ -180,6 +180,8 @@ class SalesEngineTests(unittest.TestCase):
                 ("history-vpn", "never-return-this-hash", 1, 2000000000, 1000000, 100, 1, 1))
             conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
                          (original["id"], "history-vpn", 1))
+            conn.execute("UPDATE orders SET status='fulfilled',vpn_username=? WHERE id=?",
+                         ("history-vpn", original["id"]))
         renewal = create_order(self.db, self.customer["id"], self.plan["id"],
                                "card_transfer", renew_username="history-vpn")
         attach_receipt(self.db, renewal["id"], "/private/history.png", "e" * 64)
