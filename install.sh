@@ -73,14 +73,15 @@ exec 3</dev/tty
 case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required." ;; esac
 [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Only amd64 is supported."
 
-for svc in strongswan-starter xl2tpd; do
+for svc in strongswan-starter xl2tpd openvpn openvpn-server@server; do
   systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; use a clean dedicated VPS."
 done
-for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd; do
+for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd /etc/multi-x/openvpn; do
   [[ ! -e "$file" ]] || die "$file exists; refusing to overwrite VPN configuration."
 done
 check_l2tp_subnet_is_free
 check_firewall_is_clean
+ip link show tun0 >/dev/null 2>&1 && die "tun0 already exists; refusing to overwrite an existing OpenVPN tunnel."
 for port in 500 4500 1701 1194; do
   ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
 done
@@ -138,8 +139,10 @@ install -d -o root -g multix -m 2770 /var/lib/multi-x
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
 install -d -o root -g root -m 0700 /etc/multi-x/wireguard
-printf 'wireguard\n' > /etc/modules-load.d/multi-x-wireguard.conf
+printf 'wireguard\ntun\n' > /etc/modules-load.d/multi-x-wireguard.conf
 modprobe wireguard || die "WireGuard kernel module could not be loaded."
+modprobe tun || die "TUN kernel module could not be loaded."
+[[ -c /dev/net/tun ]] || die "/dev/net/tun is unavailable; OpenVPN cannot start."
 install -d -o root -g multix -m 0750 /run/l2tp-online
 install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf
