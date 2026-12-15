@@ -21,7 +21,7 @@ class AccountingHookTests(unittest.TestCase):
         _, up, _ = self.run_action("up", {
             "PEERNAME": "client one", "PPP_IFACE": "ppp4", "PPP_REMOTE": "192.0.2.4"
         })
-        up.assert_called_once_with(accounting.DB, accounting.ONLINE,
+        up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
                                    "client one", "ppp4", "192.0.2.4")
 
     def test_up_hook_falls_back_to_native_pppd_variables(self):
@@ -37,7 +37,7 @@ class AccountingHookTests(unittest.TestCase):
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
-        down.assert_called_once_with(accounting.DB, accounting.ONLINE, "ppp7")
+        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7")
 
     def test_down_hook_rejects_missing_interface(self):
         with self.assertRaisesRegex(SystemExit, "missing interface name"):
