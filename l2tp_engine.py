@@ -225,8 +225,9 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
             "quota_bytes": quota_bytes}
 
 
-def set_enabled(db_path, chap_path, secret, username, enabled):
-    now = int(time.time())
+def set_enabled(db_path, chap_path, secret, username, enabled,
+                only_if_blocked=False, now=None):
+    now = int(time.time()) if now is None else int(now)
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT * FROM vpn_accounts WHERE username=?", (username,)).fetchone()
@@ -234,6 +235,11 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
             raise L2TPError("Account not found")
         if bool(row["enabled"]) == bool(enabled):
             return {"changed": False, "password": None}
+        if not enabled and only_if_blocked:
+            expired = row["expires_at"] is not None and row["expires_at"] <= now
+            exhausted = row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]
+            if not expired and not exhausted:
+                return {"changed": False, "password": None}
         if enabled:
             if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
                          (username,)).fetchone():
@@ -575,9 +581,12 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
         expired = account["expires_at"] is not None and account["expires_at"] <= now
         exhausted = bool(account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"])
         if expired or exhausted:
-            set_enabled(db_path, chap_path, secret, account["username"], False)
-            disconnect_user(online_dir, account["username"], pid_dir=pid_dir, proc_dir=proc_dir, db_path=db_path)
-            disabled.append(account["username"])
+            result = set_enabled(db_path, chap_path, secret, account["username"], False,
+                                 only_if_blocked=True, now=now)
+            if result["changed"]:
+                disconnect_user(online_dir, account["username"], pid_dir=pid_dir,
+                                proc_dir=proc_dir, db_path=db_path)
+                disabled.append(account["username"])
     # A previous disconnect attempt may have raced a missing PID file or a
     # restarting pppd process. Retry disabled/deleted sessions on every poll
     # until their PPP interfaces disappear.
