@@ -270,6 +270,29 @@ def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc"):
         return None
 
 
+
+def active_sessions(db_path, sysfs_dir="/sys/class/net"):
+    """Return sessions backed by a currently existing PPP network interface."""
+    with connect(db_path) as c:
+        rows = c.execute(
+            "SELECT username,iface,remote_ip,started_at FROM vpn_sessions WHERE ended_at IS NULL ORDER BY started_at"
+        ).fetchall()
+    result = []
+    for row in rows:
+        iface = row["iface"]
+        if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+            continue
+        if not (Path(sysfs_dir) / iface).exists():
+            continue
+        result.append({
+            "username": row["username"],
+            "iface": iface,
+            "remote_ip": row["remote_ip"],
+            "connected_at": row["started_at"],
+        })
+    return result
+
+
 def disconnect_user(online_dir, username, pid_dir="/run", proc_dir="/proc", db_path=None):
     """Terminate matching MULTI-X PPP sessions, using DB sessions if marker is missing."""
     import signal
