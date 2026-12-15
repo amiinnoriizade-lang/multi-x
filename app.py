@@ -495,7 +495,7 @@ class OpenVPNAccountEnabledInput(BaseModel):
 
 
 def openvpn_management_path():
-    return os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x/openvpn/mgmt.sock")
+    return os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x-openvpn/mgmt.sock")
 
 
 @app.get("/api/openvpn/accounts")
