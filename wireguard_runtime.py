@@ -30,8 +30,8 @@ def _run(args, *, input_text=None, check=True):
     return result
 
 
-def _require_tools():
-    missing = [name for name in ("wg", "wg-quick", "ip", "systemctl") if not shutil.which(name)]
+def _require_tools(extra=()):
+    missing = [name for name in ("wg", "wg-quick", "ip", "systemctl", *extra) if not shutil.which(name)]
     if missing:
         raise WireGuardRuntimeError("Missing WireGuard tools: " + ", ".join(missing))
 
@@ -43,12 +43,13 @@ def _interface_exists(name):
 
 def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
     config = config_engine.validate_tunnel(data)
-    _require_tools()
+    _require_tools(("nft", "sysctl") if config["traffic_mode"] == "exit_gateway" else ())
     directory = Path(config_dir)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(directory, 0o700)
     path = directory / f"{config['interface']}.conf"
-    if path.exists() or _interface_exists(config["interface"]):
+    nft_path = directory / f"{config['interface']}.nft"
+    if path.exists() or nft_path.exists() or _interface_exists(config["interface"]):
         raise WireGuardRuntimeError("Tunnel interface or configuration already exists")
     private_key = _run(["wg", "genkey"]).stdout.strip()
     public_key = _run(["wg", "pubkey"], input_text=private_key + "\n").stdout.strip()
@@ -62,6 +63,21 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
             os.fsync(stream.fileno())
         os.replace(temporary, path)
         os.chmod(path, 0o600)
+        if config["traffic_mode"] == "exit_gateway":
+            nft_fd, nft_temporary = tempfile.mkstemp(prefix=".multix-nft-", dir=str(directory), text=True)
+            try:
+                os.fchmod(nft_fd, 0o600)
+                with os.fdopen(nft_fd, "w", encoding="utf-8") as nft_stream:
+                    nft_stream.write(config_engine.render_nft_policy(config))
+                    nft_stream.flush()
+                    os.fsync(nft_stream.fileno())
+                os.replace(nft_temporary, nft_path)
+                os.chmod(nft_path, 0o600)
+            finally:
+                try:
+                    os.unlink(nft_temporary)
+                except FileNotFoundError:
+                    pass
         try:
             _run(["systemctl", "start", "multi-x-wireguard@" + config["interface"] + ".service"])
         except Exception:
@@ -72,6 +88,7 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
             except Exception:
                 pass
             path.unlink(missing_ok=True)
+            nft_path.unlink(missing_ok=True)
             raise
     finally:
         try:
@@ -113,8 +130,13 @@ def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
     name = config_engine.validate_interface_name(interface)
     _require_tools()
     path = Path(config_dir) / f"{name}.conf"
+    nft_path = Path(config_dir) / f"{name}.nft"
     _run(["systemctl", "stop", "multi-x-wireguard@" + name + ".service"], check=False)
     if _interface_exists(name):
         _run(["wg-quick", "down", str(path)])
+    if nft_path.exists():
+        _run(["nft", "delete", "table", "inet", name], check=False)
+        _run(["nft", "delete", "table", "ip", name + "_nat"], check=False)
     path.unlink(missing_ok=True)
+    nft_path.unlink(missing_ok=True)
     return {"interface": name, "status": "deleted"}
