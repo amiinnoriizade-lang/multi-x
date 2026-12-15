@@ -42,6 +42,44 @@ def _interface_exists(name):
     return result.returncode == 0
 
 
+def prepare_tunnel_key(interface, config_dir="/etc/multi-x/wireguard"):
+    """Create or reuse a local private key and return only its public key."""
+    name = config_engine.validate_interface_name(interface)
+    _require_tools()
+    directory = Path(config_dir)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    key_path = directory / f".{name}.pending.key"
+    if key_path.is_symlink():
+        raise WireGuardRuntimeError("Refusing to use a symbolic-link pending key")
+    if key_path.exists():
+        if not key_path.is_file():
+            raise WireGuardRuntimeError("Pending key path is not a regular file")
+        private_key = key_path.read_text(encoding="ascii").strip()
+    else:
+        private_key = _run(["wg", "genkey"]).stdout.strip()
+        if not private_key:
+            raise WireGuardRuntimeError("WireGuard returned an empty private key")
+        fd, temporary = tempfile.mkstemp(prefix=".multix-key-", dir=str(directory), text=True)
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="ascii") as stream:
+                stream.write(private_key + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, key_path)
+            os.chmod(key_path, 0o600)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+    public_key = _run(["wg", "pubkey"], input_text=private_key + "\n").stdout.strip()
+    if not public_key:
+        raise WireGuardRuntimeError("Could not derive the WireGuard public key")
+    return {"interface": name, "public_key": public_key, "key_ready": True}
+
+
 def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
     config = config_engine.validate_tunnel(data)
     _require_tools(("nft", "sysctl") if config["traffic_mode"] == "exit_gateway" else ())
@@ -52,7 +90,10 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
     nft_path = directory / f"{config['interface']}.nft"
     if path.exists() or nft_path.exists() or _interface_exists(config["interface"]):
         raise WireGuardRuntimeError("Tunnel interface or configuration already exists")
-    private_key = _run(["wg", "genkey"]).stdout.strip()
+    pending_key = directory / f".{config['interface']}.pending.key"
+    if pending_key.is_symlink():
+        raise WireGuardRuntimeError("Refusing to use a symbolic-link pending key")
+    private_key = pending_key.read_text(encoding="ascii").strip() if pending_key.exists() else _run(["wg", "genkey"]).stdout.strip()
     public_key = _run(["wg", "pubkey"], input_text=private_key + "\n").stdout.strip()
     rendered = config_engine.render_config(config, private_key)
     fd, temporary = tempfile.mkstemp(prefix=".multix-wg-", dir=str(directory), text=True)
@@ -103,6 +144,7 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
             os.unlink(temporary)
         except FileNotFoundError:
             pass
+    pending_key.unlink(missing_ok=True)
     return {
         "interface": config["interface"],
         "public_key": public_key,
@@ -168,6 +210,9 @@ def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
     _require_tools()
     path = Path(config_dir) / f"{name}.conf"
     nft_path = Path(config_dir) / f"{name}.nft"
+    pending_key = Path(config_dir) / f".{name}.pending.key"
+    if pending_key.is_symlink():
+        raise WireGuardRuntimeError("Refusing to remove a symbolic-link pending key")
     _run(["systemctl", "stop", "multi-x-wireguard@" + name + ".service"], check=False)
     if _interface_exists(name):
         _run(["wg-quick", "down", str(path)])
@@ -180,4 +225,5 @@ def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
                 pass
     path.unlink(missing_ok=True)
     nft_path.unlink(missing_ok=True)
+    pending_key.unlink(missing_ok=True)
     return {"interface": name, "status": "deleted"}
