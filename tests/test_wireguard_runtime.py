@@ -31,6 +31,31 @@ class WireGuardRuntimeTests(unittest.TestCase):
             self.assertIn("PrivateKey =", config.read_text())
             self.assertEqual(result["status"], "up")
 
+    def test_exit_gateway_persists_private_nft_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = {
+                "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
+                "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+                "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
+                "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
+                "persistent_keepalive": 25, "traffic_mode": "exit_gateway",
+                "source_subnet": "192.168.42.0/24", "wan_interface": "ens3",
+            }
+            def fake_run(args, **kwargs):
+                if args[:2] == ["ip", "link"]:
+                    return Mock(returncode=1, stdout="", stderr="")
+                if args == ["wg", "genkey"]:
+                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\n", stderr="")
+                if args == ["wg", "pubkey"]:
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\n", stderr="")
+                return Mock(returncode=0, stdout="", stderr="")
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
+                runtime.create_tunnel(data, directory)
+            nft_path = Path(directory) / "mx123.nft"
+            self.assertTrue(nft_path.exists())
+            self.assertEqual(nft_path.stat().st_mode & 0o777, 0o600)
+            self.assertIn("masquerade", nft_path.read_text())
+
     def test_failed_activation_attempts_to_remove_partial_interface(self):
         with tempfile.TemporaryDirectory() as directory:
             data = {
