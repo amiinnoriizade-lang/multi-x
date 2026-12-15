@@ -404,9 +404,8 @@ def require_linux_root():
 @app.get("/api/vpn/accounts")
 def vpn_accounts(request: Request):
     current_admin(request)
-    _, online_dir = l2tp_paths()
     accounts = l2tp_engine.list_accounts(DB_PATH)
-    online = l2tp_engine.online_accounts(online_dir)
+    online = l2tp_engine.active_sessions(DB_PATH)
     online_names = {}
     for item in online:
         online_names.setdefault(item["username"], []).append(item)
