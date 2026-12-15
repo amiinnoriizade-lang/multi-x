@@ -532,7 +532,7 @@ class OrderInput(BaseModel):
     customer_id: int = Field(gt=0)
     plan_id: int = Field(gt=0)
     payment_method: str
-    renew_username: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    renew_username: Optional[str] = Field(default=None, min_length=1)
 
 
 @app.get("/api/sales/plans")
