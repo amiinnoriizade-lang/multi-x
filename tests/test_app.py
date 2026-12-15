@@ -192,7 +192,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(order.status_code, 200, order.text)
             oid = order.json()["order"]["id"]
             receipt = self.client.post(f"/api/sales/orders/{oid}/receipt",
-                headers=self.headers(), files={"receipt": ("receipt.png", b"\\x89PNG\\r\\n\\x1a\\nreceipt", "image/png")})
+                headers=self.headers(), files={"receipt": ("receipt.png", bytes.fromhex("89504e470d0a1a0a") + b"receipt", "image/png")})
             self.assertEqual(receipt.status_code, 200, receipt.text)
             approved = self.client.post(f"/api/sales/orders/{oid}/approve", headers=self.headers())
             self.assertEqual(approved.status_code, 200, approved.text)
