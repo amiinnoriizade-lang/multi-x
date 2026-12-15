@@ -8,7 +8,7 @@ Requires=multi-x-engine.service
 Type=simple
 User=root
 Group=root
-UMask=0027
+UMask=0007
 Environment=MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3
 ExecStartPre=/usr/bin/rm -f /run/multi-x-openvpn/status.log /run/multi-x-openvpn/mgmt.sock
 ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf
