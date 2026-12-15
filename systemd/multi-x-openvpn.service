@@ -9,7 +9,7 @@ Type=simple
 User=root
 Group=root
 UMask=0027
-Environment=MULTIX_OPENVPN_DB=/var/lib/multi-x/openvpn/openvpn.sqlite3
+Environment=MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3
 ExecStartPre=/usr/bin/rm -f /run/multi-x-openvpn/status.log /run/multi-x-openvpn/mgmt.sock
 ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf
 Restart=always
@@ -19,7 +19,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/multi-x/openvpn /run/multi-x-openvpn
+ReadWritePaths=/var/lib/multi-x-openvpn /run/multi-x-openvpn
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
