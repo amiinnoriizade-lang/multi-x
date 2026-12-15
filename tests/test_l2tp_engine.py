@@ -321,6 +321,48 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertFalse(list_accounts(self.db)[0]["enabled"])
         kill.assert_called_once()
 
+    def test_disable_race_during_session_start_fails_closed(self):
+        create_account(self.db, self.chap, "x" * 40, "race_user")
+        iface = Path(self.tmp.name) / "sys" / "ppp41" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        pid_dir = Path(self.tmp.name) / "run-race"
+        proc_dir = Path(self.tmp.name) / "proc-race"
+        pid_dir.mkdir()
+        (pid_dir / "ppp41.pid").write_text("55441")
+        (proc_dir / "55441").mkdir(parents=True)
+        (proc_dir / "55441" / "cmdline").write_bytes(
+            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+        )
+
+        from unittest.mock import patch
+        from pathlib import Path as PathType
+        original_write_text = PathType.write_text
+        disabled = {"done": False}
+
+        def write_then_disable(path, *args, **kwargs):
+            result = original_write_text(path, *args, **kwargs)
+            if str(path).endswith("ppp41.tmp") and not disabled["done"]:
+                disabled["done"] = True
+                set_enabled(self.db, self.chap, "x" * 40, "race_user", False)
+            return result
+
+        with patch("pathlib.Path.write_text", new=write_then_disable), \\
+             patch("l2tp_engine.os.kill") as kill:
+            with self.assertRaisesRegex(L2TPError, "disabled during session"):
+                session_up(self.db, str(self.online), "race_user", "ppp41",
+                           sysfs_dir=str(Path(self.tmp.name) / "sys"),
+                           pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+            kill.assert_called_once()
+
+        self.assertFalse((self.online / "ppp41").exists())
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp41'"
+            ).fetchone()[0]
+        self.assertIsNotNone(ended)
+
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
         result = online_accounts(self.online)
