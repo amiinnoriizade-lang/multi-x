@@ -11,8 +11,8 @@ Group=root
 UMask=0007
 EnvironmentFile=/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
-Environment=MULTIX_OPENVPN_STATUS=/run/multi-x/openvpn-status.log
-Environment=MULTIX_OPENVPN_MANAGEMENT=/run/multi-x/openvpn-mgmt.sock
+Environment=MULTIX_OPENVPN_STATUS=/run/multi-x/openvpn/status.log
+Environment=MULTIX_OPENVPN_MANAGEMENT=/run/multi-x/openvpn/mgmt.sock
 ExecStart=/opt/multi-x/.venv/bin/python /opt/multi-x/openvpn_engine.py poll
 Restart=always
 RestartSec=3
@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/multi-x /run/multi-x
+ReadWritePaths=/var/lib/multi-x /run/multi-x/openvpn
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
