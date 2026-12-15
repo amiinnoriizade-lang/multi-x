@@ -9,7 +9,7 @@ def main():
     username = os.environ.get("username") or os.environ.get("common_name", "")
     try:
         openvpn_engine.session_connect(
-            os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3"),
+            os.environ.get("MULTIX_OPENVPN_DB", "/var/lib/multi-x/openvpn/openvpn.sqlite3"),
             username,
             os.environ.get("trusted_ip", ""),
             os.environ.get("trusted_port", ""),
