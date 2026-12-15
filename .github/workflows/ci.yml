@@ -22,7 +22,7 @@ jobs:
       - run: bash tests/test_installer_secrets.sh
       - run: bash tests/test_installer_preflight.sh
       - run: bash tests/test_systemd_units.sh
-      - run: python -m compileall -q app.py l2tp_engine.py sales_engine.py fulfillment.py accounting.py telegram_bot.py privileged_client.py privileged_engine.py gateway.py wireguard_engine.py wireguard_runtime.py
+      - run: python -m compileall -q app.py l2tp_engine.py sales_engine.py fulfillment.py accounting.py telegram_bot.py privileged_client.py privileged_engine.py gateway.py wireguard_engine.py wireguard_runtime.py wireguard_boot.py
       - run: python -m unittest discover -s tests -v
         env:
           MULTIX_SESSION_SECRET: ci-test-secret-ci-test-secret-ci-test-secret
