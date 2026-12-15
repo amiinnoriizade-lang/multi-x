@@ -22,6 +22,10 @@ import gateway
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+OPENVPN_DB_PATH = Path(os.environ.get(
+    "MULTIX_OPENVPN_DB", str(DB_PATH.parent / "openvpn" / "openvpn.sqlite3")
+))
+OPENVPN_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 COOKIE_NAME = "multix_session"
 SESSION_TTL = 8 * 60 * 60
 SECRET = os.environ.get("MULTIX_SESSION_SECRET", "")
@@ -96,7 +100,7 @@ def init_db():
 def startup():
     init_db()
     l2tp_engine.init_schema(DB_PATH)
-    openvpn_engine.init_schema(DB_PATH)
+    openvpn_engine.init_schema(OPENVPN_DB_PATH)
     sales_engine.init_schema(DB_PATH)
 
 
@@ -497,8 +501,8 @@ def openvpn_management_path():
 @app.get("/api/openvpn/accounts")
 def openvpn_accounts(request: Request):
     current_admin(request)
-    accounts = openvpn_engine.list_accounts(DB_PATH)
-    with openvpn_engine.connect(DB_PATH) as conn:
+    accounts = openvpn_engine.list_accounts(OPENVPN_DB_PATH)
+    with openvpn_engine.connect(OPENVPN_DB_PATH) as conn:
         rows = conn.execute("""SELECT username,remote_address,connected_at,rx_bytes,tx_bytes
             FROM openvpn_sessions WHERE ended_at IS NULL ORDER BY connected_at""").fetchall()
     active = {}
@@ -517,7 +521,7 @@ def openvpn_account_create(data: OpenVPNAccountCreateInput, request: Request):
     quota_bytes = int(data.quota_gb * 1073741824) if data.quota_gb else None
     try:
         result = openvpn_engine.create_account(
-            DB_PATH, data.username, data.password, expires_at=expires_at,
+            OPENVPN_DB_PATH, data.username, data.password, expires_at=expires_at,
             quota_bytes=quota_bytes, max_connections=data.max_connections,
         )
     except openvpn_engine.OpenVPNError as exc:
@@ -535,7 +539,7 @@ def openvpn_account_renew(username: str, data: OpenVPNAccountRenewInput, request
     )
     try:
         result = openvpn_engine.renew_account(
-            DB_PATH, username, add_days=data.add_days,
+            OPENVPN_DB_PATH, username, add_days=data.add_days,
             quota_bytes=quota_bytes, reset_usage=data.reset_usage,
         )
     except openvpn_engine.OpenVPNError as exc:
@@ -548,7 +552,7 @@ def openvpn_account_renew(username: str, data: OpenVPNAccountRenewInput, request
 def openvpn_account_enabled(username: str, data: OpenVPNAccountEnabledInput, request: Request):
     require_csrf(request)
     try:
-        result = openvpn_engine.set_enabled(DB_PATH, username, data.enabled)
+        result = openvpn_engine.set_enabled(OPENVPN_DB_PATH, username, data.enabled)
     except openvpn_engine.OpenVPNError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     disconnected = False if data.enabled else openvpn_engine.disconnect_user(openvpn_management_path(), username)
@@ -561,7 +565,7 @@ def openvpn_account_delete(username: str, request: Request):
     require_csrf(request)
     openvpn_engine.disconnect_user(openvpn_management_path(), username)
     try:
-        result = openvpn_engine.delete_account(DB_PATH, username)
+        result = openvpn_engine.delete_account(OPENVPN_DB_PATH, username)
     except openvpn_engine.OpenVPNError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     audit(current_admin(request), "openvpn_account_deleted", username)
