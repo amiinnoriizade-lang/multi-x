@@ -24,9 +24,9 @@ class PrivilegedEngineTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_custom_l2tp_credentials_have_no_fixed_length_cap(self):
-        username = "Customer." + "u" * 180
-        password = 'P@ss\\word "quoted" ' + "x" * 420
+    def test_custom_l2tp_credentials_support_maximum_pppd_compatible_lengths(self):
+        username = "Customer." + "u" * 240
+        password = 'P@ss\\word "quoted" ' + "x" * 220
         created = l2tp_engine.create_account(
             privileged_engine.DB, privileged_engine.CHAP,
             privileged_engine.SECRET, username, password=password
