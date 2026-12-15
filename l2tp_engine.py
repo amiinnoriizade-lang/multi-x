@@ -413,6 +413,25 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
                         (old_rx, old_tx, counters[0], counters[1], now, previous["id"]))
                     c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
                               (old_rx + old_tx, now, previous["username"]))
+                current = c.execute(
+                    "SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
+                    (username,)
+                ).fetchone()
+                if not current or not current["enabled"]:
+                    rejection = "Account was disabled during session establishment"
+                elif current["expires_at"] is not None and current["expires_at"] <= now:
+                    rejection = "Account expired during session establishment"
+                elif current["quota_bytes"] is not None and current["used_bytes"] >= current["quota_bytes"]:
+                    rejection = "Account quota was exhausted during session establishment"
+                if not rejection:
+                    c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
+                        rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
+                        (username, iface, remote_ip, now, counters[0], counters[1]))
+                else:
+                    # Do not keep the previous active row after its interface has
+                    # been reused; the rejected new PPP process is terminated below.
+                    pass
+            else:
                 c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
                     rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
                     (username, iface, remote_ip, now, counters[0], counters[1]))
