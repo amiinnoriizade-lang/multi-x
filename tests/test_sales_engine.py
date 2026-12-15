@@ -1,5 +1,6 @@
 import tempfile
 import time
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -252,6 +253,27 @@ class SalesEngineTests(unittest.TestCase):
         self.assertNotIn("password_hash", rows[0])
         self.assertNotIn("stored_path", rows[0])
         self.assertEqual(len(sales_engine.customer_orders(self.db, self.customer["id"], 1)), 1)
+
+
+    def test_receipt_path_is_confined_to_private_receipt_root(self):
+        root = Path(self.tmp.name) / "receipts"
+        root.mkdir()
+        inside = root / "safe.png"
+        inside.write_bytes(b"image")
+        outside = Path(self.tmp.name) / "outside.png"
+        outside.write_bytes(b"outside")
+        order_inside = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        order_outside = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        with patch.dict("os.environ", {"MULTIX_RECEIPTS_DIR": str(root)}):
+            attach_receipt(self.db, order_inside["id"], str(inside), "a" * 64)
+            attach_receipt(self.db, order_outside["id"], str(outside), "b" * 64)
+            self.assertEqual(sales_engine.get_receipt_path(self.db, order_inside["id"]), str(inside.resolve()))
+            self.assertIsNone(sales_engine.get_receipt_path(self.db, order_outside["id"]))
+            link = root / "linked.png"
+            link.symlink_to(inside)
+            order_link = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+            attach_receipt(self.db, order_link["id"], str(link), "c" * 64)
+            self.assertIsNone(sales_engine.get_receipt_path(self.db, order_link["id"]))
 
     def test_manual_review_decisions_persist_reviewer_and_note(self):
         approved_order = create_order(
