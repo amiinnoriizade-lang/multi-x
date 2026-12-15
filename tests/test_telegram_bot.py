@@ -124,6 +124,7 @@ class TelegramRenewalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("تمدید telegram-owned-vpn", update.message.text)
         self.assertIn("در انتظار بررسی رسید", update.message.text)
         self.assertIn("کارت‌به‌کارت", update.message.text)
+        self.assertIn("زمان پرداخت تأییدشده", update.message.text)
         self.assertNotIn("/private/", update.message.text)
 
 if __name__ == "__main__":
