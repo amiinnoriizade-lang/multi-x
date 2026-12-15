@@ -202,6 +202,7 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
     password = password if password is not None else make_password()
     _validate_l2tp_credentials(username, password)
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
             raise L2TPError("Username already exists")
         existing = [x for x in _read_lines(chap_path)
@@ -223,6 +224,7 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
 def set_enabled(db_path, chap_path, secret, username, enabled):
     now = int(time.time())
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT * FROM vpn_accounts WHERE username=?", (username,)).fetchone()
         if not row:
             raise L2TPError("Account not found")
@@ -256,6 +258,7 @@ def renew_account(db_path, username, expires_at=None, add_days=None,
     if quota_bytes is not None and quota_bytes < 0:
         raise L2TPError("Quota cannot be negative")
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
                         (username,)).fetchone()
         if not row:
@@ -276,6 +279,7 @@ def renew_account(db_path, username, expires_at=None, add_days=None,
 
 def delete_account(db_path, chap_path, username):
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT id FROM vpn_accounts WHERE username=?", (username,)).fetchone()
         if not row:
             raise L2TPError("Account not found")
@@ -409,6 +413,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     previous = None
     try:
         with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
             # A Linux PPP interface name can be reused immediately. Finalize any
             # stale row for this interface before validating the new peer, even
             # when the new account will be rejected.
@@ -505,6 +510,7 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
     now = int(time.time()) if now is None else int(now)
     updates = 0
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         sessions = c.execute("SELECT * FROM vpn_sessions WHERE ended_at IS NULL").fetchall()
         for session in sessions:
             counters = _iface_counters(session["iface"], sysfs_dir)
@@ -551,6 +557,7 @@ def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
         return
     counters = _iface_counters(iface, sysfs_dir)
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
         if row:
             if counters is not None:
