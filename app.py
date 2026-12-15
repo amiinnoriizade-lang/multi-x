@@ -599,6 +599,15 @@ def sales_customer_accounts(customer_id: int, request: Request):
     return {"accounts": sales_engine.customer_accounts(DB_PATH, customer_id)}
 
 
+@app.get("/api/sales/customers/{customer_id}/orders")
+def sales_customer_orders(customer_id: int, request: Request, limit: int = 20):
+    current_admin(request)
+    try:
+        return {"orders": sales_engine.customer_orders(DB_PATH, customer_id, limit)}
+    except sales_engine.SalesError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
 @app.get("/api/sales/orders")
 def sales_orders(request: Request, limit: int = 100):
     current_admin(request)
