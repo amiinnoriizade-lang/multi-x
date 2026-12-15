@@ -555,9 +555,9 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
 def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return
-    counters = _iface_counters(iface, sysfs_dir)
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
+        counters = _iface_counters(iface, sysfs_dir)
         row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
         if row:
             if counters is not None:
