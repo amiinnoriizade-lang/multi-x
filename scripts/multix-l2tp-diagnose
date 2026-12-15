@@ -11,10 +11,13 @@ file(){ [[ -s "$1" ]] && pass "file $1 exists" || fail "file $1 is missing or em
 port(){ ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$1$" && pass "UDP/$1 is listening" || fail "UDP/$1 is not listening"; }
 
 echo "MULTI-X L2TP/IPsec diagnostic (does not reveal credentials)"
-for svc in strongswan-starter xl2tpd multi-x-engine multi-x-accounting; do service "$svc"; done
+for svc in strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-openvpn multi-x-openvpn-accounting; do service "$svc"; done
 for path in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf \
             /etc/ppp/options.xl2tpd /etc/ppp/chap-secrets \
-            /etc/ppp/ip-up.d/99-multix /etc/ppp/ip-down.d/99-multix; do file "$path"; done
+            /etc/ppp/ip-up.d/99-multix /etc/ppp/ip-down.d/99-multix \
+            /etc/multi-x/openvpn/server.conf /etc/multi-x/openvpn/ca.crt \
+            /etc/multi-x/openvpn/server.crt /etc/multi-x/openvpn/server.key \
+            /etc/multi-x/openvpn/ta.key /etc/multi-x/openvpn/client-template.ovpn; do file "$path"; done
 
 if [[ -x /etc/ppp/ip-up.d/99-multix && -x /etc/ppp/ip-down.d/99-multix ]]; then
   pass "PPP up/down hooks are executable"
@@ -38,7 +41,7 @@ if [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 0)" == "1" ]]; then
 else
   fail "IPv4 forwarding is disabled"
 fi
-for p in 500 4500 1701; do port "$p"; done
+for p in 500 4500 1701 1194; do port "$p"; done
 
 WAN_IF=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
@@ -47,6 +50,9 @@ if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
   iptables -C INPUT -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "IPsec-protected L2TP firewall rule exists" || fail "IPsec-protected L2TP firewall rule is missing"
   iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "PPP outbound forwarding rule exists" || fail "PPP outbound forwarding rule is missing"
   iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "L2TP NAT rule exists" || fail "L2TP NAT rule is missing"
+  iptables -C INPUT -p udp --dport 1194 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN UDP/1194 firewall rule exists" || fail "OpenVPN UDP/1194 firewall rule is missing"
+  iptables -C FORWARD -i tun0 -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN outbound forwarding rule exists" || fail "OpenVPN outbound forwarding rule is missing"
+  iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "OpenVPN NAT rule exists" || fail "OpenVPN NAT rule is missing"
 else
   fail "Could not detect WAN interface or iptables"
 fi
