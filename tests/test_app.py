@@ -369,6 +369,9 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(approved.json()["password"])
         self.assertTrue(approved.json()["renewal"])
         self.assertEqual(sales_engine.get_order(app.DB_PATH, order_id)["vpn_username"], username)
+        reviewed = next(row for row in sales_engine.list_orders(app.DB_PATH) if row["id"] == order_id)
+        self.assertEqual(reviewed["review_decision"], "approved")
+        self.assertTrue(reviewed["reviewed_by"])
         self.assertEqual(len(sales_engine.customer_accounts(app.DB_PATH, customer["id"])), 1)
 
     def test_order_api_rejects_renewal_of_another_customers_account(self):
