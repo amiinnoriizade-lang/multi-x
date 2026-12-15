@@ -467,6 +467,117 @@ def vpn_account_delete(username: str, request: Request):
 
 
 
+class OpenVPNAccountCreateInput(BaseModel):
+    username: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.@-]+$")
+    password: Optional[str] = Field(default=None, max_length=1024)
+    expiry_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    quota_gb: Optional[float] = Field(default=None, gt=0)
+    max_connections: int = Field(default=1, ge=1, le=128)
+
+
+class OpenVPNAccountRenewInput(BaseModel):
+    add_days: int = Field(ge=1, le=3650)
+    quota_gb: Optional[float] = Field(default=None, gt=0)
+    clear_quota: bool = False
+    reset_usage: bool = False
+
+
+class OpenVPNAccountEnabledInput(BaseModel):
+    enabled: bool
+
+
+def openvpn_management_path():
+    return os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x/openvpn/mgmt.sock")
+
+
+@app.get("/api/openvpn/accounts")
+def openvpn_accounts(request: Request):
+    current_admin(request)
+    accounts = openvpn_engine.list_accounts(DB_PATH)
+    with openvpn_engine.connect(DB_PATH) as conn:
+        rows = conn.execute("""SELECT username,remote_address,connected_at,rx_bytes,tx_bytes
+            FROM openvpn_sessions WHERE ended_at IS NULL ORDER BY connected_at""").fetchall()
+    active = {}
+    for row in rows:
+        active.setdefault(row["username"], []).append(dict(row))
+    for account in accounts:
+        account["sessions"] = active.get(account["username"], [])
+        account["online"] = bool(account["sessions"])
+    return {"accounts": accounts}
+
+
+@app.post("/api/openvpn/accounts")
+def openvpn_account_create(data: OpenVPNAccountCreateInput, request: Request):
+    require_csrf(request)
+    expires_at = int(time.time()) + data.expiry_days * 86400 if data.expiry_days else None
+    quota_bytes = int(data.quota_gb * 1073741824) if data.quota_gb else None
+    try:
+        result = openvpn_engine.create_account(
+            DB_PATH, data.username, data.password, expires_at=expires_at,
+            quota_bytes=quota_bytes, max_connections=data.max_connections,
+        )
+    except openvpn_engine.OpenVPNError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "openvpn_account_created", data.username)
+    return {"ok": True, "credentials": result,
+            "warning": "OpenVPN password is shown once. Save it now; only a salted verifier is stored."}
+
+
+@app.post("/api/openvpn/accounts/{username}/renew")
+def openvpn_account_renew(username: str, data: OpenVPNAccountRenewInput, request: Request):
+    require_csrf(request)
+    quota_bytes = 0 if data.clear_quota else (
+        int(data.quota_gb * 1073741824) if data.quota_gb else None
+    )
+    try:
+        result = openvpn_engine.renew_account(
+            DB_PATH, username, add_days=data.add_days,
+            quota_bytes=quota_bytes, reset_usage=data.reset_usage,
+        )
+    except openvpn_engine.OpenVPNError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "openvpn_account_renewed", username)
+    return {"ok": True, **result}
+
+
+@app.post("/api/openvpn/accounts/{username}/enabled")
+def openvpn_account_enabled(username: str, data: OpenVPNAccountEnabledInput, request: Request):
+    require_csrf(request)
+    try:
+        result = openvpn_engine.set_enabled(DB_PATH, username, data.enabled)
+    except openvpn_engine.OpenVPNError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    disconnected = False if data.enabled else openvpn_engine.disconnect_user(openvpn_management_path(), username)
+    audit(current_admin(request), "openvpn_account_enabled" if data.enabled else "openvpn_account_disabled", username)
+    return {"ok": True, **result, "disconnect_requested": disconnected}
+
+
+@app.delete("/api/openvpn/accounts/{username}")
+def openvpn_account_delete(username: str, request: Request):
+    require_csrf(request)
+    openvpn_engine.disconnect_user(openvpn_management_path(), username)
+    try:
+        result = openvpn_engine.delete_account(DB_PATH, username)
+    except openvpn_engine.OpenVPNError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(current_admin(request), "openvpn_account_deleted", username)
+    return {"ok": True, **result}
+
+
+@app.get("/api/openvpn/client-profile")
+def openvpn_client_profile(request: Request):
+    current_admin(request)
+    profile = Path(os.environ.get(
+        "MULTIX_OPENVPN_CLIENT_PROFILE", "/etc/multi-x/openvpn/client-template.ovpn"
+    ))
+    if not profile.is_file():
+        raise HTTPException(status_code=503, detail="OpenVPN client profile is not installed")
+    return FileResponse(
+        profile, media_type="application/x-openvpn-profile",
+        filename="multi-x-client.ovpn",
+    )
+
+
 class WireGuardCreateInput(BaseModel):
     interface: str = Field(min_length=3, max_length=7)
     peer_endpoint: str = Field(min_length=3, max_length=253)
