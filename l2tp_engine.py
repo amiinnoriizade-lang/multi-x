@@ -235,6 +235,9 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
         if bool(row["enabled"]) == bool(enabled):
             return {"changed": False, "password": None}
         if enabled:
+            if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                         (username,)).fetchone():
+                raise L2TPError("A previous PPP session is still disconnecting; retry after it ends")
             if row["expires_at"] is not None and row["expires_at"] <= now:
                 raise L2TPError("Account has expired; renew it before enabling")
             if row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]:
