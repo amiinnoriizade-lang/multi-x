@@ -435,7 +435,7 @@ def customer_orders(db_path, customer_id, limit=20):
         if not customer:
             raise SalesError("Customer not found")
         rows = c.execute("""SELECT o.id,o.status,o.payment_method,o.amount_minor,o.currency,
-            o.created_at,o.updated_at,o.renew_username,o.vpn_username,
+            o.created_at,o.updated_at,o.paid_at,o.renew_username,o.vpn_username,
             p.name AS plan_name,p.duration_days,p.quota_bytes,
             r.submitted_at AS receipt_submitted_at
             FROM orders o
