@@ -7,6 +7,38 @@ touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+check_l2tp_subnet_is_free(){
+  python3 - <<'PY'
+import ipaddress
+import subprocess
+target = ipaddress.ip_network("192.168.42.0/24")
+checks = [
+    ("route", ["ip", "-4", "route", "show", "table", "all"]),
+    ("address", ["ip", "-o", "-4", "addr", "show"]),
+]
+for kind, command in checks:
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    if result.returncode:
+        raise SystemExit(f"Cannot inspect IPv4 {kind}s; refusing to risk an L2TP subnet conflict.")
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        candidates = fields if kind == "address" else fields[:2]
+        for field in candidates:
+            try:
+                if kind == "route" and field in {"local", "broadcast", "unicast", "blackhole", "throw", "unreachable", "prohibit"}:
+                    continue
+                network = ipaddress.ip_network(field, strict=False)
+            except ValueError:
+                continue
+            if network.version == 4 and network.overlaps(target):
+                raise SystemExit(
+                    f"L2TP subnet {target} overlaps existing IPv4 {kind} {network}; "
+                    "choose a different subnet before installing."
+                )
+            break
+print(f"L2TP subnet {target} does not overlap existing IPv4 routes or interface addresses.")
+PY
+}
 check_firewall_is_clean(){
   for svc in ufw firewalld nftables; do
     systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; installer refuses to modify an existing firewall."
@@ -34,6 +66,7 @@ done
 for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd; do
   [[ ! -e "$file" ]] || die "$file exists; refusing to overwrite VPN configuration."
 done
+check_l2tp_subnet_is_free
 check_firewall_is_clean
 for port in 500 4500 1701; do
   ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
