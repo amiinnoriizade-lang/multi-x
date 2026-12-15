@@ -29,8 +29,9 @@ def main():
             l2tp_engine._terminate_pppd_iface(iface)
             raise SystemExit("PPP up hook is missing authenticated peer name")
         try:
+            pppd_pid = os.environ.get("MULTIX_PPPD_PID")
             l2tp_engine.init_schema(DB)
-            l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip)
+            l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip, pppd_pid=pppd_pid)
         except Exception:
             l2tp_engine._terminate_pppd_iface(iface)
             raise
@@ -39,8 +40,9 @@ def main():
         if not iface:
             raise SystemExit("PPP down hook is missing interface name")
         username = os.environ.get("PEERNAME") or None
+        pppd_pid = os.environ.get("MULTIX_PPPD_PID")
         l2tp_engine.init_schema(DB)
-        l2tp_engine.session_down(DB, ONLINE, iface, username=username)
+        l2tp_engine.session_down(DB, ONLINE, iface, username=username, pppd_pid=pppd_pid)
     else:
         if len(SECRET) < 32:
             raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
