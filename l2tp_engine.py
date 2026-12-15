@@ -356,15 +356,35 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
         except KeyError:
             os.chmod(temp, 0o600)
         os.replace(temp, target)
+
+        # Close the race where an administrator disables/deletes the account
+        # after PPP authentication but before its online marker is visible.
+        with connect(db_path) as c:
+            current = c.execute(
+                "SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
+                (username,)
+            ).fetchone()
+        if not current or not current["enabled"]:
+            raise L2TPError("Account was disabled during session establishment")
+        if current["expires_at"] is not None and current["expires_at"] <= int(time.time()):
+            raise L2TPError("Account expired during session establishment")
+        if current["quota_bytes"] is not None and current["used_bytes"] >= current["quota_bytes"]:
+            raise L2TPError("Account quota was exhausted during session establishment")
     except Exception:
         try:
             temp.unlink()
         except OSError:
             pass
-        with connect(db_path) as c:
-            c.execute("UPDATE vpn_sessions SET ended_at=? WHERE iface=? AND ended_at IS NULL",
-                      (int(time.time()), iface))
-        _terminate_pppd_iface(iface, pid_dir, proc_dir)
+        try:
+            target.unlink()
+        except OSError:
+            pass
+        try:
+            with connect(db_path) as c:
+                c.execute("UPDATE vpn_sessions SET ended_at=? WHERE iface=? AND ended_at IS NULL",
+                          (int(time.time()), iface))
+        finally:
+            _terminate_pppd_iface(iface, pid_dir, proc_dir)
         raise
 
 
