@@ -39,6 +39,14 @@ class PrivilegedEngineTests(unittest.TestCase):
         self.assertEqual(fields[0], username)
         self.assertEqual(fields[2], password)
 
+    def test_wireguard_key_preparation_is_allowlisted_and_delegated(self):
+        from unittest.mock import patch
+        expected = {"interface": "mx123", "public_key": "public-only", "key_ready": True}
+        with patch.object(privileged_engine.wireguard_runtime, "prepare_tunnel_key", return_value=expected) as prepare:
+            result = privileged_engine.dispatch({"action": "wireguard_prepare_key", "interface": "mx123"})
+        self.assertEqual(result, expected)
+        prepare.assert_called_once_with("mx123")
+
     def test_only_allowlisted_actions_are_supported(self):
         created = privileged_engine.dispatch({
             "action": "create", "username": "engine_user",
