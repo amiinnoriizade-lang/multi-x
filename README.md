@@ -30,7 +30,7 @@ This remains an incomplete development build, not a finished or production-ready
 5. **Telegram bot:** initial catalog, orders, payment choices, receipt intake, and admin review exist; full bot acceptance and renewal/status flows remain.
 6. **Payments:** manual approval and ZarinPal verification foundations exist; race/idempotency and provider acceptance testing remain.
 7. **Clean-server installer and operations:** initial installer and services exist; backups, rollback, firewall variants, and repeatable clean-VPS tests remain.
-8. **WireGuard site-to-site traffic tunnel:** only after the panel and core VPN lifecycle are complete.
+8. **WireGuard site-to-site tunnel:** an initial privileged-engine lifecycle and panel screen now exist; real two-server handshake, route policy, and clean-VPS validation remain.
 
 Do not skip ahead to the tunnel while stages 1–7 are unfinished.
 
