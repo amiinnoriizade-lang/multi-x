@@ -413,7 +413,7 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     previous = None
     try:
         with connect(db_path) as c:
-        c.execute("BEGIN IMMEDIATE")
+            c.execute("BEGIN IMMEDIATE")
             # A Linux PPP interface name can be reused immediately. Finalize any
             # stale row for this interface before validating the new peer, even
             # when the new account will be rejected.
