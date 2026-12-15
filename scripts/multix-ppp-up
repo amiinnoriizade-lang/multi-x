@@ -2,5 +2,4 @@
 set -eu
 ROOT="${MULTIX_HOME:-/opt/multi-x}"
 export PYTHONPATH="$ROOT"
-export MULTIX_PPPD_PID="$PPID"
 exec /usr/bin/python3 "$ROOT/accounting.py" up
