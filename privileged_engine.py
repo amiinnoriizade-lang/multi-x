@@ -33,7 +33,7 @@ def dispatch(data):
                 "disconnected_interfaces": disconnected}
     if action == "delete":
         username = data.get("username")
-        disconnected = l2tp_engine.disconnect_user(ONLINE, username)
+        disconnected = l2tp_engine.disconnect_user(ONLINE, username, db_path=DB)
         result = l2tp_engine.delete_account(DB, CHAP, username)
         return {**result, "disconnected_interfaces": disconnected}
     if action == "wireguard_prepare_key":
