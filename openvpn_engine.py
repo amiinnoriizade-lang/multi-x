@@ -61,6 +61,10 @@ def init_schema(db_path):
                      ON openvpn_sessions(username,ended_at)""")
 
 
+def make_password():
+    return secrets.token_urlsafe(24)
+
+
 def _password_material(password, salt=None):
     if not isinstance(password, str) or not password or any(ch in password for ch in "\x00\r\n"):
         raise OpenVPNError("Password must be a non-empty single-line value")
@@ -106,6 +110,7 @@ def format_remote_address(remote_ip, remote_port):
 def create_account(db_path, username, password, expires_at=None,
                    quota_bytes=None, max_connections=1):
     _validate_username(username)
+    password = password if password is not None else make_password()
     salt, digest = _password_material(password)
     now = int(time.time())
     if expires_at is not None and int(expires_at) <= now:
@@ -166,6 +171,9 @@ def set_enabled(db_path, username, enabled):
         if not row:
             raise OpenVPNError("OpenVPN account not found")
         if enabled:
+            if c.execute("SELECT 1 FROM openvpn_sessions WHERE username=? AND ended_at IS NULL",
+                         (username,)).fetchone():
+                raise OpenVPNError("A previous OpenVPN session is still disconnecting; retry shortly")
             if row["expires_at"] is not None and row["expires_at"] <= int(time.time()):
                 raise OpenVPNError("Account has expired; renew it before enabling")
             if row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]:
