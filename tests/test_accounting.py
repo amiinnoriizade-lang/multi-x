@@ -88,7 +88,7 @@ class AccountingHookTests(unittest.TestCase):
              patch.object(accounting.l2tp_engine, "session_down") as down, \
              patch.object(accounting.l2tp_engine, "init_schema"), \
              patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp45",
-                                     "MULTIX_PPPD_PID": "9999"}, clear=True), \
+                                     "PPPD_PID": "9999"}, clear=True), \
              patch.object(sys, "argv", ["accounting.py", "down"]):
             accounting.main()
         pid_lookup.assert_called_once_with("ppp45", accounting.PPP_PID_DIR, accounting.PROC_DIR, "9999")
@@ -104,7 +104,7 @@ class AccountingHookTests(unittest.TestCase):
              patch.object(sys, "argv", ["accounting.py", "up"]):
             with self.assertRaisesRegex(RuntimeError, "database unavailable"):
                 accounting.main()
-        terminate.assert_called_once_with("ppp11")
+        terminate.assert_called_once_with("ppp11", accounting.PPP_PID_DIR, accounting.PROC_DIR, 4321)
 
     def test_up_hook_fails_closed_without_verified_pppd_pid(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=None), \
@@ -113,7 +113,7 @@ class AccountingHookTests(unittest.TestCase):
              patch.object(sys, "argv", ["accounting.py", "up"]):
             with self.assertRaisesRegex(SystemExit, "cannot verify"):
                 accounting.main()
-        terminate.assert_called_once_with("ppp12", accounting.PPP_PID_DIR, accounting.PROC_DIR)
+        terminate.assert_called_once_with("ppp12", accounting.PPP_PID_DIR, accounting.PROC_DIR, None)
 
     def test_down_hook_defers_cleanup_without_verified_pppd_pid(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=None), \
@@ -127,7 +127,7 @@ class AccountingHookTests(unittest.TestCase):
         with patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate:
             with self.assertRaisesRegex(SystemExit, "authenticated peer name"):
                 self.run_action("up", {"PPP_IFACE": "ppp6", "PPP_REMOTE": "192.0.2.6"})
-        terminate.assert_called_once_with("ppp6")
+        terminate.assert_called_once_with("ppp6", accounting.PPP_PID_DIR, accounting.PROC_DIR, None)
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
