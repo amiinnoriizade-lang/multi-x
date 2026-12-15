@@ -1,0 +1,16 @@
+[Unit]
+Description=MULTI-X WireGuard site-to-site tunnel %i
+After=network-online.target systemd-modules-load.service
+Wants=network-online.target
+ConditionPathExists=/etc/multi-x/wireguard/%i.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/wg-quick up /etc/multi-x/wireguard/%i.conf
+ExecStop=/usr/bin/wg-quick down /etc/multi-x/wireguard/%i.conf
+TimeoutStartSec=60
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
