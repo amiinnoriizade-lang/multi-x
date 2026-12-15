@@ -1,3 +1,5 @@
+import time
+
 import l2tp_engine
 import sales_engine
 
@@ -8,7 +10,7 @@ def fulfill_paid_order(db_path, chap_path, secret, order_id,
     try:
         username = (details.get("renew_username") or details.get("vpn_username")
                     or f"mx{order_id}")
-        expires_at = int(details["fulfillment_expires_at"])
+        expires_at = int(details.get("fulfillment_expires_at") or\n            (time.time() + int(details["duration_days"]) * 86400))
         accounts = {x["username"]: x for x in l2tp_engine.list_accounts(db_path)}
         if username in accounts:
             l2tp_engine.disconnect_user(online_dir, username)
