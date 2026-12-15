@@ -345,7 +345,7 @@ $('#customer-status-load').addEventListener('click',loadCustomerStatus);
 $('#plans-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-plan-active]');if(!b)return;const id=b.dataset.planActive,active=b.dataset.active==='true';try{await api('/api/sales/plans/'+id+'/active',{method:'POST',body:JSON.stringify({active})});$('#sales-message').textContent=active?'بسته برای فروش فعال شد.':'فروش بسته متوقف شد؛ سفارش‌های قبلی دست‌نخورده باقی ماندند.';await loadSales()}catch(x){$('#sales-message').textContent=x.message}});
 $('#order-form').addEventListener('submit',async e=>{e.preventDefault();const v=formObj(e.target);try{const d=await api('/api/sales/orders',{method:'POST',body:JSON.stringify({customer_id:Number(v.customer_id),plan_id:Number(v.plan_id),payment_method:v.payment_method,renew_username:v.renew_username||null})});if(v.payment_method==='gateway'){const p=await api('/api/sales/orders/'+d.order.id+'/gateway/start',{method:'POST'});$('#sales-message').innerHTML='لینک پرداخت سفارش #'+d.order.id+' ساخته شد: <a href="'+esc(p.payment_url)+'" target="_blank" rel="noopener">رفتن به درگاه امن</a>'}else{$('#sales-message').textContent='سفارش #'+d.order.id+' ساخته شد؛ منتظر رسید است.'}await loadSales()}catch(x){$('#sales-message').textContent=x.message}});
 $('#receipt-form').addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.target);const id=fd.get('order_id');try{const r=await fetch('/api/sales/orders/'+id+'/receipt',{method:'POST',credentials:'same-origin',headers:{'X-CSRF-Token':csrf},body:fd});const d=await r.json();if(!r.ok)throw new Error(d.detail||'خطا');$('#sales-message').textContent='رسید سفارش #'+id+' ثبت شد.';e.target.reset();await loadSales()}catch(x){$('#sales-message').textContent=x.message}});
-$('#orders-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-sales-act]');if(!b)return;const id=b.dataset.id,act=b.dataset.salesAct;try{if(act==='receipt'){window.open('/api/sales/orders/'+id+'/receipt','_blank');return}if(act==='gateway'){const p=await api('/api/sales/orders/'+id+'/gateway/start',{method:'POST'});$('#sales-message').innerHTML='لینک پرداخت آماده است: <a href="'+esc(p.payment_url)+'" target="_blank" rel="noopener">رفتن به درگاه امن</a>';return}const d=await api('/api/sales/orders/'+id+'/'+act,{method:'POST'});$('#sales-message').textContent=act==='approve'?'سرویس ساخته شد · '+d.username+' · رمز یک‌بارنمایش: '+d.password:'سفارش رد شد';await loadSales()}catch(x){$('#sales-message').textContent=x.message}});
+$('#orders-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-sales-act]');if(!b)return;const id=b.dataset.id,act=b.dataset.salesAct;try{if(act==='receipt'){window.open('/api/sales/orders/'+id+'/receipt','_blank');return}if(act==='gateway'){const p=await api('/api/sales/orders/'+id+'/gateway/start',{method:'POST'});$('#sales-message').innerHTML='لینک پرداخت آماده است: <a href="'+esc(p.payment_url)+'" target="_blank" rel="noopener">رفتن به درگاه امن</a>';return}let opts={method:'POST'};if(act==='reject'){const note=window.prompt('علت رد رسید را وارد کنید (اختیاری، حداکثر ۵۰۰ نویسه):','');if(note===null)return;opts.body=JSON.stringify({note:note.slice(0,500)})}const d=await api('/api/sales/orders/'+id+'/'+act,opts);$('#sales-message').textContent=act==='approve'?'سرویس ساخته شد · '+d.username+' · رمز یک‌بارنمایش: '+d.password:'سفارش رد شد';await loadSales()}catch(x){$('#sales-message').textContent=x.message}});
 $('#account-form').addEventListener('submit',async e=>{e.preventDefault();$('#account-result').textContent='';const v=formObj(e.target);const body={username:v.username,password:v.password||null};if(v.expiry_days)body.expires_at=Math.floor(Date.now()/1000)+Number(v.expiry_days)*86400;if(v.quota_gb)body.quota_bytes=Math.floor(Number(v.quota_gb)*1073741824);try{const d=await api('/api/vpn/accounts',{method:'POST',body:JSON.stringify(body)});$('#account-result').textContent='اکانت ساخته شد · نام کاربری: '+d.credentials.username+' · رمز یک‌بارنمایش: '+d.credentials.password;e.target.reset();await loadAccounts()}catch(x){$('#account-result').textContent=x.message}});
 $('#accounts-list').addEventListener('click',async e=>{const b=e.target.closest('button[data-act]');if(!b)return;const u=b.dataset.user,act=b.dataset.act;try{if(act==='delete'){if(!confirm('اکانت '+u+' حذف شود؟'))return;await api('/api/vpn/accounts/'+encodeURIComponent(u),{method:'DELETE'})}else if(act==='renew'){const days=prompt('چند روز به اعتبار اضافه شود؟','30');if(days===null)return;const n=Number(days);if(!Number.isInteger(n)||n<1||n>3650)throw new Error('تعداد روز باید بین ۱ تا ۳۶۵۰ باشد');const quota=prompt('حجم کل جدید به GB (خالی = بدون تغییر حجم فعلی؛ برای نامحدود عدد 0 وارد کنید)','');const payload={add_days:n,reset_usage:confirm('مصرف قبلی صفر شود؟')};if(quota!==null&&quota.trim()!==''){const gb=Number(quota);if(!Number.isFinite(gb)||gb<0)throw new Error('حجم نامعتبر است');if(gb===0){payload.quota_bytes=null;payload.clear_quota=true}else{payload.quota_bytes=Math.floor(gb*1073741824)}}await api('/api/vpn/accounts/'+encodeURIComponent(u)+'/renew',{method:'POST',body:JSON.stringify(payload)})}else{const d=await api('/api/vpn/accounts/'+encodeURIComponent(u)+'/enabled',{method:'POST',body:JSON.stringify({enabled:b.dataset.enabled==='true'})});if(d.password)$('#account-result').textContent='رمز جدید یک‌بارنمایش برای '+u+': '+d.password}await loadAccounts()}catch(x){$('#account-result').textContent=x.message}});
 
@@ -676,7 +676,15 @@ def sales_receipt_view(order_id: int, request: Request):
     path = sales_engine.get_receipt_path(DB_PATH, order_id)
     if not path or not Path(path).is_file():
         raise HTTPException(status_code=404, detail="Receipt not found")
-    return FileResponse(path, filename=f"order-{order_id}-receipt")
+    suffix = Path(path).suffix.lower()
+    media_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                   ".png": "image/png", ".webp": "image/webp"}
+    media_type = media_types.get(suffix)
+    if not media_type:
+        raise HTTPException(status_code=415, detail="Unsupported stored receipt format")
+    return FileResponse(path, media_type=media_type,
+        headers={"Content-Disposition": f'inline; filename="order-{order_id}-receipt{suffix}"',
+                 "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/api/sales/orders/{order_id}/approve")
@@ -699,13 +707,19 @@ def sales_order_approve(order_id: int, request: Request):
 
 
 @app.post("/api/sales/orders/{order_id}/reject")
-def sales_order_reject(order_id: int, request: Request):
+async def sales_order_reject(order_id: int, request: Request):
     require_csrf(request)
     try:
-        result = sales_engine.reject_manual(DB_PATH, order_id, reviewer=current_admin(request))
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    note = str(payload.get("note", ""))[:500] if isinstance(payload, dict) else ""
+    actor = current_admin(request)
+    try:
+        result = sales_engine.reject_manual(DB_PATH, order_id, reviewer=actor, note=note)
     except sales_engine.SalesError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    audit(current_admin(request), "sales_order_rejected", str(order_id))
+    audit(actor, "sales_order_rejected", f"order={order_id}; reason={note}" if note else str(order_id))
     return {"ok": True, **result}
 
 
