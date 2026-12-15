@@ -7,12 +7,18 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 ## Current behavior
 
 - Creates an interface with an mx-prefixed name (for example mx51820).
-- Generates the local private key with wg genkey; the private key is written only to /etc/multi-x/wireguard/<interface>.conf, mode 0600.
-- Returns the local public key once so it can be entered on the remote server.
+- Supports two-phase key exchange: each server can prepare its public key before tunnel creation. The private key remains in a local mode-0600 pending file and is consumed into the protected interface config when the tunnel is created.
 - Accepts the remote public key, endpoint, tunnel addresses and explicit remote LAN routes.
 - Starts a dedicated systemd instance unit; a boot-time restore service brings saved tunnel configs back after reboot.
 - Reports interface state separately from peer reachability: no handshake, recent handshake (within 180 seconds), or stale handshake; also reports endpoint, AllowedIPs, keepalive and RX/TX byte counters.
 - Deletes the interface and its local configuration on administrator request.
+
+## Two-sided key exchange and setup
+
+1. On both servers, choose an interface name such as `mx51820` and click **Prepare this server's public key** before creating either tunnel.
+2. Transfer only each server's public key to the other server. Never copy or send the private key. Repeating the prepare action reuses the same pending key.
+3. On server A, enter B's public key, B's public endpoint, A's local tunnel address and B's tunnel address, then create the tunnel. Repeat on server B with A's public key and reversed tunnel addresses.
+4. To discard an unused prepared key, delete the interface from the tunnel section; its pending key is removed too. A pending key is automatically removed after successful tunnel creation.
 
 ## Create a site-to-site link
 
