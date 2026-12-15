@@ -22,11 +22,22 @@ for kind, command in checks:
         raise SystemExit(f"Cannot inspect IPv4 {kind}s; refusing to risk an L2TP subnet conflict.")
     for line in result.stdout.splitlines():
         fields = line.split()
-        candidates = fields if kind == "address" else fields[:2]
+        if kind == "address":
+            # ip -o addr output starts with an interface index/name; only
+            # inspect the value immediately following the "inet" token.
+            candidates = [
+                fields[index + 1]
+                for index, field in enumerate(fields[:-1])
+                if field == "inet"
+            ]
+        else:
+            # Route output may begin with keywords such as "local" or
+            # "blackhole" before the actual destination prefix.
+            candidates = fields
         for field in candidates:
+            if kind == "route" and field in {"local", "broadcast", "unicast", "blackhole", "throw", "unreachable", "prohibit", "default", "via", "dev", "proto", "scope", "src", "metric", "table", "onlink"}:
+                continue
             try:
-                if kind == "route" and field in {"local", "broadcast", "unicast", "blackhole", "throw", "unreachable", "prohibit"}:
-                    continue
                 network = ipaddress.ip_network(field, strict=False)
             except ValueError:
                 continue
@@ -35,7 +46,6 @@ for kind, command in checks:
                     f"L2TP subnet {target} overlaps existing IPv4 {kind} {network}; "
                     "use a VPS whose existing network does not overlap this pool."
                 )
-            break
 print(f"L2TP subnet {target} does not overlap existing IPv4 routes or interface addresses.")
 PY
 }
