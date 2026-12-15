@@ -1,5 +1,7 @@
 # WireGuard site-to-site tunnel
 
+[English](WIREGUARD-SITE-TO-SITE.md) | [فارسی](WIREGUARD-SITE-TO-SITE.fa.md)
+
 MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the root-only privileged engine and exposed to authenticated administrators.
 
 ## Current behavior
