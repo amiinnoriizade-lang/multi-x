@@ -8,7 +8,7 @@ import sales_engine
 from sales_engine import (
     SalesError, approve_manual, attach_receipt, create_order, create_plan,
     init_schema, list_orders, mark_fulfilled, mark_gateway_paid, reject_manual,
-    upsert_customer, claim_fulfillment, release_fulfillment,
+    upsert_customer, claim_fulfillment, release_fulfillment, set_plan_active,
 )
 
 
@@ -22,6 +22,18 @@ class SalesEngineTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_plan_can_be_paused_and_reactivated_without_changing_existing_orders(self):
+        order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        paused = set_plan_active(self.db, self.plan["id"], False)
+        self.assertEqual(paused["active"], 0)
+        self.assertFalse(any(p["id"] == self.plan["id"] for p in sales_engine.list_plans(self.db, active_only=True)))
+        with self.assertRaises(SalesError):
+            create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        self.assertEqual(sales_engine.get_order(self.db, order["id"])["status"], "pending")
+        active = set_plan_active(self.db, self.plan["id"], True)
+        self.assertEqual(active["active"], 1)
+        self.assertTrue(any(p["id"] == self.plan["id"] for p in sales_engine.list_plans(self.db, active_only=True)))
 
     def test_manual_receipt_requires_admin_approval(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
