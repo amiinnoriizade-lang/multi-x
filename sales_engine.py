@@ -196,6 +196,7 @@ def list_orders(db_path, limit=100):
 
 def approve_manual(db_path, order_id, reviewer=None, note=""):
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         order = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes,cu.telegram_id
             FROM orders o JOIN plans p ON p.id=o.plan_id
             JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order_id,)).fetchone()
@@ -215,6 +216,7 @@ def approve_manual(db_path, order_id, reviewer=None, note=""):
 
 def reject_manual(db_path, order_id, reviewer=None, note=""):
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
         if not order or order["payment_method"] != "card_transfer" or order["status"] != "review":
             raise SalesError("Order is not awaiting manual review")
