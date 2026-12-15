@@ -241,13 +241,13 @@ async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
     order_id = int(order_text)
     if action == "reject":
         try:
-            sales_engine.reject_manual(DB, order_id)
+            sales_engine.reject_manual(DB, order_id, reviewer=query.from_user.id)
             await query.edit_message_caption(caption=f"سفارش {order_id} رد شد.")
         except sales_engine.SalesError as exc:
             await query.edit_message_caption(caption=f"خطا: {exc}")
         return
     try:
-        sales_engine.approve_manual(DB, order_id)
+        sales_engine.approve_manual(DB, order_id, reviewer=query.from_user.id)
         result = privileged_client.request("fulfill", order_id=order_id)
         with sales_engine.connect(DB) as conn:
             row = conn.execute("""SELECT cu.telegram_id FROM orders o
