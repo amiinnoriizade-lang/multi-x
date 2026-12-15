@@ -22,9 +22,12 @@ import gateway
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("MULTIX_DB", str(APP_DIR / "data" / "multix.sqlite3")))
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-OPENVPN_DB_PATH = Path(os.environ.get(
-    "MULTIX_OPENVPN_DB", str(DB_PATH.parent / "openvpn" / "openvpn.sqlite3")
-))
+_default_openvpn_db = (
+    "/var/lib/multi-x-openvpn/openvpn.sqlite3"
+    if DB_PATH.parent == Path("/var/lib/multi-x")
+    else str(DB_PATH.parent / "openvpn.sqlite3")
+)
+OPENVPN_DB_PATH = Path(os.environ.get("MULTIX_OPENVPN_DB", _default_openvpn_db))
 OPENVPN_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 COOKIE_NAME = "multix_session"
 SESSION_TTL = 8 * 60 * 60
