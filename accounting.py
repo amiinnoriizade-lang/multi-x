@@ -23,8 +23,11 @@ def main():
         username = os.environ.get("PEERNAME", "")
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         remote_ip = os.environ.get("PPP_REMOTE") or os.environ.get("IPREMOTE", "")
-        if not username or not iface:
-            raise SystemExit("PPP up hook is missing authenticated peer name or interface")
+        if not iface:
+            raise SystemExit("PPP up hook is missing interface name")
+        if not username:
+            l2tp_engine._terminate_pppd_iface(iface)
+            raise SystemExit("PPP up hook is missing authenticated peer name")
         try:
             l2tp_engine.init_schema(DB)
             l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip)
