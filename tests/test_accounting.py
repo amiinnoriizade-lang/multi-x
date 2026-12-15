@@ -28,7 +28,7 @@ class AccountingHookTests(unittest.TestCase):
         _, up, _ = self.run_action("up", {
             "PEERNAME": "client-two", "IFNAME": "ppp5", "IPREMOTE": "192.0.2.5"
         })
-        up.assert_called_once_with(accounting.DB, accounting.ONLINE,
+        up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
                                    "client-two", "ppp5", "192.0.2.5")
 
     def test_up_hook_rejects_missing_authenticated_peer(self):
