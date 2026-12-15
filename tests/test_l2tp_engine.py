@@ -560,6 +560,25 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(stopped, ["ppp42"])
         kill.assert_called_once()
 
+    def test_deleted_username_cannot_be_reused_until_old_session_ends(self):
+        create_account(self.db, self.chap, "x" * 40, "reused_after_delete")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp50" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "reused_after_delete", "ppp50",
+                   sysfs_dir=str(sysroot))
+        delete_account(self.db, self.chap, "reused_after_delete")
+        with self.assertRaisesRegex(L2TPError, "still disconnecting"):
+            create_account(self.db, self.chap, "x" * 40, "reused_after_delete")
+        rx.write_text("25")
+        tx.write_text("50")
+        session_down(self.db, str(self.online), "ppp50", sysfs_dir=str(sysroot))
+        recreated = create_account(self.db, self.chap, "x" * 40, "reused_after_delete")
+        self.assertEqual(recreated["username"], "reused_after_delete")
+
     def test_delete_keeps_session_history_for_final_accounting(self):
         create_account(self.db, self.chap, "x" * 40, "history_delete_user")
         sysroot = Path(self.tmp.name) / "sys"
