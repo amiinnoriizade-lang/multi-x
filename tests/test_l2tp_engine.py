@@ -145,6 +145,78 @@ class L2TPEngineTests(unittest.TestCase):
             ended = conn.execute("SELECT ended_at FROM vpn_sessions WHERE iface='ppp0'").fetchone()[0]
         self.assertIsNotNone(ended)
 
+    def test_poll_and_down_hooks_do_not_double_count_concurrent_counters(self):
+        import threading
+        import time
+        from unittest.mock import patch
+        import l2tp_engine
+
+        create_account(self.db, self.chap, "x" * 40, "concurrent_account")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp48" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "concurrent_account", "ppp48",
+                   sysfs_dir=str(sysroot))
+        rx.write_text("100")
+        tx.write_text("50")
+
+        poll_reading = threading.Event()
+        release_poll = threading.Event()
+        down_done = threading.Event()
+        errors = []
+        original = l2tp_engine._iface_counters
+
+        def delayed_counters(iface, sysfs_dir="/sys/class/net"):
+            if threading.current_thread().name == "poll-accounting":
+                poll_reading.set()
+                if not release_poll.wait(5):
+                    raise RuntimeError("poll test timed out")
+            return original(iface, sysfs_dir)
+
+        def run_poll():
+            try:
+                poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                                sysfs_dir=str(sysroot))
+            except Exception as exc:
+                errors.append(exc)
+
+        def run_down():
+            try:
+                session_down(self.db, str(self.online), "ppp48", sysfs_dir=str(sysroot))
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                down_done.set()
+
+        with patch.object(l2tp_engine, "_iface_counters", side_effect=delayed_counters):
+            poll_thread = threading.Thread(target=run_poll, name="poll-accounting")
+            down_thread = threading.Thread(target=run_down, name="down-hook")
+            poll_thread.start()
+            self.assertTrue(poll_reading.wait(3))
+            down_thread.start()
+            time.sleep(0.1)
+            self.assertFalse(down_done.is_set(), "down hook should wait for the accounting transaction")
+            release_poll.set()
+            poll_thread.join(3)
+            down_thread.join(3)
+
+        self.assertFalse(poll_thread.is_alive())
+        self.assertFalse(down_thread.is_alive())
+        self.assertEqual(errors, [])
+        with __import__("sqlite3").connect(self.db) as conn:
+            used = conn.execute(
+                "SELECT used_bytes FROM vpn_accounts WHERE username='concurrent_account'"
+            ).fetchone()[0]
+            row = conn.execute(
+                "SELECT rx_bytes,tx_bytes,ended_at FROM vpn_sessions WHERE iface='ppp48'"
+            ).fetchone()
+        self.assertEqual(used, 150)
+        self.assertEqual((row[0], row[1]), (100, 50))
+        self.assertIsNotNone(row[2])
+
     def test_counter_reset_does_not_freeze_accounting(self):
         create_account(self.db, self.chap, "x" * 40, "reset_user")
         iface = Path(self.tmp.name) / "sys" / "ppp7" / "statistics"
