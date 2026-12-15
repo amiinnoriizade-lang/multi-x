@@ -113,25 +113,54 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
 
 
 def tunnel_status(interface):
+    """Report interface state separately from actual peer reachability."""
+    import time
+
     name = config_engine.validate_interface_name(interface)
     _require_tools()
     if not _interface_exists(name):
-        return {"interface": name, "status": "down", "peers": []}
+        return {
+            "interface": name, "status": "down",
+            "peer_state": "interface_down", "peers": [],
+        }
     result = _run(["wg", "show", name, "dump"])
     rows = result.stdout.strip().splitlines()
+    now = int(time.time())
     peers = []
     for row in rows[1:]:
-        fields = row.split("\t")
+        fields = row.split("\\t")
         if len(fields) >= 8:
+            handshake = int(fields[4] or 0)
+            age = max(0, now - handshake) if handshake else None
+            if not handshake:
+                state = "never"
+            elif age <= 180:
+                state = "recent"
+            else:
+                state = "stale"
             peers.append({
                 "public_key": fields[0],
                 "endpoint": fields[2] or None,
                 "allowed_ips": fields[3].split(",") if fields[3] else [],
-                "latest_handshake": int(fields[4] or 0),
+                "latest_handshake": handshake,
+                "handshake_age_seconds": age,
+                "handshake_state": state,
                 "rx_bytes": int(fields[5] or 0),
                 "tx_bytes": int(fields[6] or 0),
+                "keepalive_seconds": int(fields[7] or 0),
             })
-    return {"interface": name, "status": "up", "peers": peers}
+    if not peers:
+        peer_state = "no_peer"
+    elif any(peer["handshake_state"] == "recent" for peer in peers):
+        peer_state = "connected"
+    elif any(peer["handshake_state"] == "stale" for peer in peers):
+        peer_state = "stale"
+    else:
+        peer_state = "waiting_for_handshake"
+    return {
+        "interface": name, "status": "up",
+        "peer_state": peer_state, "peers": peers,
+    }
 
 
 def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
