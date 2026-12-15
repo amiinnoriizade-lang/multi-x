@@ -58,6 +58,8 @@ class TelegramRenewalTests(unittest.IsolatedAsyncioTestCase):
         l2tp_engine.init_schema(self.db)
         self.customer = sales_engine.upsert_customer(
             self.db, "701234", "renew-user", "Renew User")
+        sales_engine.upsert_customer(
+            self.db, "701235", "other-user", "Other User")
         self.plan = sales_engine.create_plan(
             self.db, "Renew 30 days", 30, 2 * 1024**3, 100000)
         original = sales_engine.create_order(
