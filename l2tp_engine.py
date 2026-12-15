@@ -448,13 +448,12 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
                 "SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)
             ).fetchone()
             if previous:
-                old_rx = counters[0] - previous["last_rx_bytes"] if counters[0] >= previous["last_rx_bytes"] else counters[0]
-                old_tx = counters[1] - previous["last_tx_bytes"] if counters[1] >= previous["last_tx_bytes"] else counters[1]
-                c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
-                    last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=? AND ended_at IS NULL""",
-                    (old_rx, old_tx, counters[0], counters[1], now, previous["id"]))
-                c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
-                          (old_rx + old_tx, now, previous["username"]))
+                # The interface name has been reused by a new PPP process.
+                # Its current counters belong to the new peer, so never add
+                # them to the previous account. Keep the last safely sampled
+                # totals; the normal ip-down hook records final counters first.
+                c.execute("UPDATE vpn_sessions SET ended_at=? WHERE id=? AND ended_at IS NULL",
+                          (now, previous["id"]))
 
             account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
                                 (username,)).fetchone()
