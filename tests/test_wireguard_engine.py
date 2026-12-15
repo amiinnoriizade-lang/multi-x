@@ -27,6 +27,27 @@ class WireGuardValidationTests(unittest.TestCase):
         self.assertIn("AllowedIPs = 192.168.50.0/24, 10.77.0.2/32", rendered)
         self.assertNotIn("0.0.0.0/0", rendered)
 
+    def test_client_egress_adds_source_policy_without_changing_main_default_route(self):
+        data = {**self.config, "traffic_mode": "client_egress", "source_subnet": "10.8.0.0/24"}
+        normalized = wg.validate_tunnel(data)
+        self.assertEqual(normalized["route_table"], 30123)
+        self.assertEqual(normalized["route_priority"], 30123)
+        rendered = wg.render_config(data, self.private)
+        self.assertIn("Table = off", rendered)
+        self.assertIn("AllowedIPs = 192.168.50.0/24, 0.0.0.0/0, 10.77.0.2/32", rendered)
+        self.assertIn("ip rule add from 10.8.0.0/24 table 30123 priority 30123", rendered)
+        self.assertIn("ip route replace default dev %i table 30123", rendered)
+        self.assertNotIn("ip route replace default dev %i", rendered.replace("ip route replace default dev %i table 30123", ""))
+
+    def test_client_egress_rejects_invalid_or_overlapping_source_subnet(self):
+        for subnet in ("0.0.0.0/0", "10.77.0.0/30", "not-a-network", "2001:db8::/64"):
+            with self.subTest(subnet=subnet), self.assertRaises(wg.WireGuardError):
+                wg.validate_tunnel({**self.config, "traffic_mode": "client_egress", "source_subnet": subnet})
+
+    def test_unknown_traffic_mode_is_rejected(self):
+        with self.assertRaises(wg.WireGuardError):
+            wg.validate_tunnel({**self.config, "traffic_mode": "full_default_route"})
+
     def test_rejects_default_route(self):
         bad = {**self.config, "allowed_ips": ["0.0.0.0/0"]}
         with self.assertRaises(wg.WireGuardError):
