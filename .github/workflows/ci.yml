@@ -18,7 +18,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
-      - run: bash -n install.sh scripts/multix-ppp-up scripts/multix-ppp-down
+      - run: bash -n install.sh scripts/multix-ppp-up scripts/multix-ppp-down scripts/multix-l2tp-diagnose
       - run: bash tests/test_installer_secrets.sh
       - run: bash tests/test_installer_preflight.sh
       - run: bash tests/test_systemd_units.sh
