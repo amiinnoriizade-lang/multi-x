@@ -172,6 +172,10 @@ MULTIX_TELEGRAM_BOT_TOKEN=$BOT_TOKEN
 MULTIX_TELEGRAM_ADMIN_IDS=$ADMIN_IDS
 EOF
 chmod 600 /etc/multi-x/multi-x.env
+runuser -u multix -- env MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3 \
+  "$APP_DIR/.venv/bin/python" -c 'import os, openvpn_engine; openvpn_engine.init_schema(os.environ["MULTIX_OPENVPN_DB"])'
+chown multix:multix-openvpn /var/lib/multi-x-openvpn/openvpn.sqlite3
+chmod 0660 /var/lib/multi-x-openvpn/openvpn.sqlite3
 
 cat > /etc/ipsec.conf <<'EOF'
 config setup
