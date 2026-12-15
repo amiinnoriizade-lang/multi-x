@@ -8,6 +8,7 @@ from pathlib import Path
 import fulfillment
 import l2tp_engine
 import sales_engine
+import wireguard_runtime
 
 DB = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
 CHAP = os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets")
@@ -35,7 +36,7 @@ def dispatch(data):
         disconnected = l2tp_engine.disconnect_user(ONLINE, username)
         result = l2tp_engine.delete_account(DB, CHAP, username)
         return {**result, "disconnected_interfaces": disconnected}
-    if action == "fulfill":
+    if action == "wireguard_create":\n        return wireguard_runtime.create_tunnel(data.get("config", {}))\n    if action == "wireguard_status":\n        return wireguard_runtime.tunnel_status(data.get("interface"))\n    if action == "wireguard_delete":\n        return wireguard_runtime.delete_tunnel(data.get("interface"))\n    if action == "fulfill":
         order_id = data.get("order_id")
         if not isinstance(order_id, int) or order_id < 1:
             raise ValueError("Invalid order ID")
