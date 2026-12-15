@@ -12,7 +12,7 @@ def main():
         raise SystemExit(1)
     try:
         lines = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
-        if len(lines) < 2:
+        if len(lines) != 2:
             raise SystemExit(1)
         username, password = lines[0], lines[1]
         db = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
