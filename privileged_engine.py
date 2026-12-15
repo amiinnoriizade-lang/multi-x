@@ -7,7 +7,6 @@ from pathlib import Path
 
 import fulfillment
 import l2tp_engine
-import openvpn_engine
 import sales_engine
 import wireguard_runtime
 
@@ -76,7 +75,6 @@ def main():
     if len(SECRET) < 32:
         raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
     l2tp_engine.init_schema(DB)
-    openvpn_engine.init_schema(DB)
     sales_engine.init_schema(DB)
     path = Path(SOCKET)
     path.parent.mkdir(parents=True, exist_ok=True)
