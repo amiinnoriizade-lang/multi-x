@@ -541,6 +541,9 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
                           (rx_delta + tx_delta, now, session["username"]))
                 updates += 1
         accounts = c.execute("SELECT username,enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE enabled=1").fetchall()
+        blocked_rows = c.execute("""SELECT DISTINCT s.username
+            FROM vpn_sessions s LEFT JOIN vpn_accounts a ON a.username=s.username
+            WHERE s.ended_at IS NULL AND (a.username IS NULL OR a.enabled=0)""").fetchall()
     disabled = []
     for account in accounts:
         expired = account["expires_at"] is not None and account["expires_at"] <= now
@@ -549,7 +552,16 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
             set_enabled(db_path, chap_path, secret, account["username"], False)
             disconnect_user(online_dir, account["username"], pid_dir=pid_dir, proc_dir=proc_dir, db_path=db_path)
             disabled.append(account["username"])
-    return {"counter_updates": updates, "disabled_accounts": disabled}
+    # A previous disconnect attempt may have raced a missing PID file or a
+    # restarting pppd process. Retry disabled/deleted sessions on every poll
+    # until their PPP interfaces disappear.
+    retried = []
+    for row in blocked_rows:
+        username = row["username"]
+        disconnect_user(online_dir, username, pid_dir=pid_dir, proc_dir=proc_dir, db_path=db_path)
+        retried.append(username)
+    return {"counter_updates": updates, "disabled_accounts": disabled,
+            "retried_blocked_sessions": retried}
 
 
 def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
