@@ -43,6 +43,9 @@ def init_schema(db_path):
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         )""")
+        # In MULTI-X, a zero traffic quota means unlimited. Normalize legacy
+        # zero values so every enforcement path sees the same representation.
+        c.execute("UPDATE vpn_accounts SET quota_bytes=NULL WHERE quota_bytes=0")
         c.execute("""CREATE TABLE IF NOT EXISTS vpn_sessions(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL,
@@ -205,6 +208,8 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
         raise L2TPError("Expiry must be in the future")
     if quota_bytes is not None and quota_bytes < 0:
         raise L2TPError("Quota cannot be negative")
+    if quota_bytes == 0:
+        quota_bytes = None
     password = password if password is not None else make_password()
     _validate_l2tp_credentials(username, password)
     chap_changed = False
