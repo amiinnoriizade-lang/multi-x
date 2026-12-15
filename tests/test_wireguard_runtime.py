@@ -31,6 +31,33 @@ class WireGuardRuntimeTests(unittest.TestCase):
             self.assertIn("PrivateKey =", config.read_text())
             self.assertEqual(result["status"], "up")
 
+    def test_failed_activation_attempts_to_remove_partial_interface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = {
+                "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
+                "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+                "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
+                "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
+                "persistent_keepalive": 25,
+            }
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append(args)
+                if args[:2] == ["ip", "link"]:
+                    return Mock(returncode=1, stdout="", stderr="")
+                if args == ["wg", "genkey"]:
+                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\n", stderr="")
+                if args == ["wg", "pubkey"]:
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\n", stderr="")
+                if args[:2] == ["wg-quick", "up"]:
+                    return Mock(returncode=1, stdout="", stderr="activation failed")
+                return Mock(returncode=0, stdout="", stderr="")
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
+                with self.assertRaises(runtime.WireGuardRuntimeError):
+                    runtime.create_tunnel(data, directory)
+            self.assertTrue(any(x[:2] == ["wg-quick", "down"] for x in calls))
+            self.assertFalse((Path(directory) / "mx123.conf").exists())
+
     def test_status_returns_down_for_missing_interface(self):
         with patch.object(runtime, "_require_tools"), patch.object(runtime, "_interface_exists", return_value=False):
             self.assertEqual(runtime.tunnel_status("mx12")["status"], "down")
