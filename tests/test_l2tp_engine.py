@@ -363,6 +363,49 @@ class L2TPEngineTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertIsNotNone(ended)
 
+    def test_disconnect_uses_database_when_online_marker_is_missing(self):
+        from l2tp_engine import disconnect_user
+        create_account(self.db, self.chap, "x" * 40, "markerless_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp42" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "markerless_user", "ppp42",
+                   sysfs_dir=str(sysroot))
+        (self.online / "ppp42").unlink()
+        pid_dir = Path(self.tmp.name) / "run-markerless"
+        proc_dir = Path(self.tmp.name) / "proc-markerless"
+        pid_dir.mkdir()
+        (pid_dir / "ppp42.pid").write_text("55442")
+        (proc_dir / "55442").mkdir(parents=True)
+        (proc_dir / "55442" / "cmdline").write_bytes(
+            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+        )
+        from unittest.mock import patch
+        with patch("l2tp_engine.os.kill") as kill:
+            stopped = disconnect_user(str(self.online), "markerless_user",
+                pid_dir=str(pid_dir), proc_dir=str(proc_dir), db_path=self.db)
+        self.assertEqual(stopped, ["ppp42"])
+        kill.assert_called_once()
+
+    def test_delete_keeps_session_history_for_final_accounting(self):
+        create_account(self.db, self.chap, "x" * 40, "history_delete_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp43" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "history_delete_user", "ppp43",
+                   sysfs_dir=str(sysroot))
+        delete_account(self.db, self.chap, "history_delete_user")
+        with __import__("sqlite3").connect(self.db) as conn:
+            row = conn.execute(
+                "SELECT username,ended_at FROM vpn_sessions WHERE iface='ppp43'"
+            ).fetchone()
+        self.assertEqual(row[0], "history_delete_user")
+        self.assertIsNone(row[1])
+
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
         result = online_accounts(self.online)
