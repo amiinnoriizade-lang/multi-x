@@ -13,13 +13,13 @@ class WireGuardBootTests(unittest.TestCase):
             (root / "mx12.conf").write_text("[Interface]\n")
             (root / "wg0.conf").write_text("[Interface]\n")
             with patch.object(wireguard_boot, "CONFIG_DIR", root), patch.object(
-                wireguard_boot.subprocess, "run", return_value=Mock(returncode=0, stdout="", stderr="")
+                wireguard_boot.subprocess, "run",
+                side_effect=[Mock(returncode=1, stdout="", stderr=""), Mock(returncode=0, stdout="", stderr="")]
             ) as run:
                 wireguard_boot.main()
-            run.assert_called_once_with(
-                ["wg-quick", "up", str(root / "mx12.conf")],
-                text=True, capture_output=True, timeout=60, check=False,
-            )
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args_list[0].args[0], ["ip", "link", "show", "dev", "mx12"])
+            self.assertEqual(run.call_args_list[1].args[0], ["wg-quick", "up", str(root / "mx12.conf")])
 
     def test_boot_reports_failed_tunnel_start(self):
         with tempfile.TemporaryDirectory() as directory:
