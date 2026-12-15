@@ -106,6 +106,27 @@ def validate_tunnel(data):
     keepalive = data.get("persistent_keepalive", 25)
     if isinstance(keepalive, bool) or not isinstance(keepalive, int) or not 0 <= keepalive <= 65535:
         raise WireGuardError("Persistent keepalive must be between 0 and 65535 seconds")
+    traffic_mode = str(data.get("traffic_mode", "site_to_site"))
+    if traffic_mode not in ("site_to_site", "client_egress"):
+        raise WireGuardError("Unsupported traffic mode")
+    source_subnet = None
+    route_table = None
+    route_priority = None
+    if traffic_mode == "client_egress":
+        if local.version != 4:
+            raise WireGuardError("Client egress mode currently supports IPv4 only")
+        try:
+            source = ipaddress.ip_network(str(data.get("source_subnet", "")), strict=False)
+        except ValueError:
+            raise WireGuardError("A valid IPv4 client source subnet is required") from None
+        if source.version != 4 or source.prefixlen == 0:
+            raise WireGuardError("Client source subnet must be an explicit IPv4 subnet")
+        if source.overlaps(local.network):
+            raise WireGuardError("Client source subnet must not overlap the tunnel subnet")
+        suffix = int(interface[2:])
+        route_table = 30000 + suffix
+        route_priority = 30000 + suffix
+        source_subnet = str(source)
     return {
         "interface": interface,
         "peer_endpoint": endpoint,
@@ -116,6 +137,10 @@ def validate_tunnel(data):
         "allowed_ips": routes,
         "listen_port": listen_port,
         "persistent_keepalive": keepalive,
+        "traffic_mode": traffic_mode,
+        "source_subnet": source_subnet,
+        "route_table": route_table,
+        "route_priority": route_priority,
     }
 
 
@@ -129,15 +154,35 @@ def render_config(data, private_key):
         raise WireGuardError("Local private key is invalid") from None
     if len(raw) != 32:
         raise WireGuardError("Local private key must decode to exactly 32 bytes")
-    allowed = ", ".join(config["allowed_ips"] + [config["peer_ip"] + ("/128" if ":" in config["peer_ip"] else "/32")])
-    return (
-        "[Interface]\n"
-        f"Address = {config['local_address']}\n"
-        f"ListenPort = {config['listen_port']}\n"
-        f"PrivateKey = {private_key}\n\n"
-        "[Peer]\n"
-        f"PublicKey = {config['peer_public_key']}\n"
-        f"Endpoint = {config['peer_endpoint']}\n"
-        f"AllowedIPs = {allowed}\n"
-        f"PersistentKeepalive = {config['persistent_keepalive']}\n"
-    )
+    allowed_routes = list(config["allowed_ips"])
+    if config["traffic_mode"] == "client_egress":
+        allowed_routes.append("0.0.0.0/0")
+    allowed = ", ".join(allowed_routes + [config["peer_ip"] + ("/128" if ":" in config["peer_ip"] else "/32")])
+    lines = [
+        "[Interface]",
+        f"Address = {config['local_address']}",
+        f"ListenPort = {config['listen_port']}",
+        f"PrivateKey = {private_key}",
+    ]
+    if config["traffic_mode"] == "client_egress":
+        table = config["route_table"]
+        priority = config["route_priority"]
+        source = config["source_subnet"]
+        lines.extend([
+            "Table = off",
+            f"PostUp = ip route replace default dev %i table {table}",
+            f"PostUp = ip rule del from {source} table {table} priority {priority} 2>/dev/null || true",
+            f"PostUp = ip rule add from {source} table {table} priority {priority}",
+            f"PostDown = ip rule del from {source} table {table} priority {priority} 2>/dev/null || true",
+            f"PostDown = ip route del default dev %i table {table} 2>/dev/null || true",
+        ])
+    lines.extend([
+        "",
+        "[Peer]",
+        f"PublicKey = {config['peer_public_key']}",
+        f"Endpoint = {config['peer_endpoint']}",
+        f"AllowedIPs = {allowed}",
+        f"PersistentKeepalive = {config['persistent_keepalive']}",
+        "",
+    ])
+    return "\n".join(lines)
