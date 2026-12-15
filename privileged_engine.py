@@ -36,7 +36,13 @@ def dispatch(data):
         disconnected = l2tp_engine.disconnect_user(ONLINE, username)
         result = l2tp_engine.delete_account(DB, CHAP, username)
         return {**result, "disconnected_interfaces": disconnected}
-    if action == "wireguard_create":\n        return wireguard_runtime.create_tunnel(data.get("config", {}))\n    if action == "wireguard_status":\n        return wireguard_runtime.tunnel_status(data.get("interface"))\n    if action == "wireguard_delete":\n        return wireguard_runtime.delete_tunnel(data.get("interface"))\n    if action == "fulfill":
+    if action == "wireguard_create":
+        return wireguard_runtime.create_tunnel(data.get("config", {}))
+    if action == "wireguard_status":
+        return wireguard_runtime.tunnel_status(data.get("interface"))
+    if action == "wireguard_delete":
+        return wireguard_runtime.delete_tunnel(data.get("interface"))
+    if action == "fulfill":
         order_id = data.get("order_id")
         if not isinstance(order_id, int) or order_id < 1:
             raise ValueError("Invalid order ID")
@@ -55,7 +61,8 @@ class Handler(socketserver.StreamRequestHandler):
             response = {"ok": True, "data": result}
         except Exception as exc:
             response = {"ok": False, "error": str(exc)[:300]}
-        self.wfile.write(json.dumps(response, separators=(",", ":")).encode() + b"\n")
+        self.wfile.write(json.dumps(response, separators=(",", ":")).encode() + b"
+")
 
 
 class Server(socketserver.ThreadingUnixStreamServer):
