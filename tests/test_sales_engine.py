@@ -79,6 +79,8 @@ class SalesEngineTests(unittest.TestCase):
         mark_gateway_paid(self.db, gateway_order["id"], "test", "event-summary", True)
         summary = sales_summary(self.db)
         self.assertEqual(summary["orders_by_status"]["review"], 1)
+        self.assertEqual(summary["manual_review_queue"], 1)
+        self.assertEqual(summary["payment_review_decisions"], {})
         self.assertEqual(sum(x["amount_minor"] for x in summary["collected_revenue"]), 500000)
         self.assertEqual(summary["customers"], 1)
 
