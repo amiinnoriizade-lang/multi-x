@@ -202,6 +202,22 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(deleted.status_code, 200, deleted.text)
             engine.assert_called_with("wireguard_delete", interface="mx123")
 
+    def test_wireguard_exit_gateway_api_accepts_derived_routes(self):
+        config = {
+            "interface": "mx456", "peer_endpoint": "peer.example.net:51820",
+            "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+            "local_address": "10.77.0.2/30", "peer_address": "10.77.0.1/30",
+            "allowed_ips": [], "traffic_mode": "exit_gateway",
+            "source_subnet": "192.168.42.0/24", "wan_interface": "ens3",
+            "listen_port": 51820, "persistent_keepalive": 25,
+        }
+        with patch.object(app.privileged_client, "request", return_value={
+            "interface": "mx456", "public_key": "exit-public-key", "status": "up"
+        }) as engine:
+            created = self.client.post("/api/wireguard/tunnels", headers=self.headers(), json=config)
+            self.assertEqual(created.status_code, 200, created.text)
+            engine.assert_called_with("wireguard_create", config=config)
+
     def test_sales_manual_payment_and_fulfillment_api(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
