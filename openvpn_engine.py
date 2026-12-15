@@ -180,7 +180,8 @@ def renew_account(db_path, username, add_days, quota_bytes=None, reset_usage=Fal
         raise OpenVPNError("Renewal days must be between 1 and 3650")
     if quota_bytes is not None and int(quota_bytes) < 0:
         raise OpenVPNError("Quota cannot be negative")
-    if quota_bytes == 0:
+    clear_quota = quota_bytes == 0
+    if clear_quota:
         quota_bytes = None
     now = int(time.time())
     with connect(db_path) as c:
@@ -190,7 +191,7 @@ def renew_account(db_path, username, add_days, quota_bytes=None, reset_usage=Fal
         if not row:
             raise OpenVPNError("OpenVPN account not found")
         expiry = max(now, row["expires_at"] or now) + add_days * 86400
-        next_quota = row["quota_bytes"] if quota_bytes is None else quota_bytes
+        next_quota = None if clear_quota else (row["quota_bytes"] if quota_bytes is None else quota_bytes)
         next_used = 0 if reset_usage else row["used_bytes"]
         c.execute("""UPDATE openvpn_accounts SET expires_at=?,quota_bytes=?,used_bytes=?,enabled=1,updated_at=?
                      WHERE username=?""",
@@ -212,6 +213,7 @@ def delete_account(db_path, username):
 
 
 def session_connect(db_path, username, remote_ip, remote_port, now=None):
+    _validate_username(username)
     now = int(time.time()) if now is None else int(now)
     remote = format_remote_address(remote_ip, remote_port)
     key = session_key(username, remote)
@@ -331,11 +333,15 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
                     updates += 1
             else:
                 c.execute("""INSERT INTO openvpn_sessions(
-                    session_key,username,remote_address,connected_at,last_seen_at,
-                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes
-                ) VALUES(?,?,?,?,?,?,?,?,?)""",
-                (key, client["username"], client["remote_address"], now, now,
-                 client["rx_bytes"], client["tx_bytes"], client["rx_bytes"], client["tx_bytes"]))
+                    session_key,username,remote_address,connected_at,last_seen_at
+                ) VALUES(?,?,?,?,?)""",
+                (key, client["username"], client["remote_address"], now, now))
+                if client["rx_bytes"] or client["tx_bytes"]:
+                    c.execute("UPDATE openvpn_sessions SET rx_bytes=?,tx_bytes=?,last_rx_bytes=?,last_tx_bytes=? WHERE session_key=? AND ended_at IS NULL",
+                              (client["rx_bytes"], client["tx_bytes"], client["rx_bytes"], client["tx_bytes"], key))
+                    c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                              (client["rx_bytes"] + client["tx_bytes"], now, client["username"]))
+                    updates += 1
         # A session missing from status is retained briefly because OpenVPN may
         # not have flushed the first status snapshot immediately after connect.
         active = c.execute("SELECT * FROM openvpn_sessions WHERE ended_at IS NULL").fetchall()
