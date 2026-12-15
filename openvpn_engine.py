@@ -385,8 +385,8 @@ def main():
     if len(sys.argv) != 2 or sys.argv[1] not in {"poll"}:
         raise SystemExit("usage: openvpn_engine.py poll")
     db = os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3")
-    status = os.environ.get("MULTIX_OPENVPN_STATUS", "/run/multi-x/openvpn-status.log")
-    management = os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x/openvpn-mgmt.sock")
+    status = os.environ.get("MULTIX_OPENVPN_STATUS", "/run/multi-x/openvpn/status.log")
+    management = os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x/openvpn/mgmt.sock")
     init_schema(db)
     while True:
         poll_accounting(db, status, management)
