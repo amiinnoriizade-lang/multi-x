@@ -48,6 +48,13 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(fields[0], username)
         self.assertEqual(fields[2], password)
 
+    def test_l2tp_credentials_accept_exact_pppd_byte_limits(self):
+        username = "u" * 255
+        password = "p" * 256
+        created = create_account(self.db, self.chap, "x" * 40, username, password=password)
+        self.assertEqual(created["username"], username)
+        self.assertEqual(created["password"], password)
+
     def test_l2tp_credentials_reject_values_over_pppd_byte_limits(self):
         too_long_username = "u" * 256
         with self.assertRaisesRegex(L2TPError, "255 UTF-8 bytes"):
