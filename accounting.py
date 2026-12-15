@@ -50,7 +50,7 @@ def main():
         username = os.environ.get("PEERNAME") or None
         # The down hook runs before pppd exits; its PID file should still exist.
         # Never use the wrapper's PPID, which may identify run-parts.
-        pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR)
+        pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR, os.environ.get("PPPD_PID"))
         if pppd_pid is None:
             # Do not let an unverifiable delayed hook close a possibly reused
             # pppN session. The accounting poller will close it after sysfs
