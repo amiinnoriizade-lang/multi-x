@@ -380,7 +380,7 @@ class L2TPEngineTests(unittest.TestCase):
         (pid_dir / "ppp42.pid").write_text("55442")
         (proc_dir / "55442").mkdir(parents=True)
         (proc_dir / "55442" / "cmdline").write_bytes(
-            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+            b"pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
         )
         from unittest.mock import patch
         with patch("l2tp_engine.os.kill") as kill:
