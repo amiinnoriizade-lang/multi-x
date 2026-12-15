@@ -22,9 +22,9 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 6. Ensure IP forwarding and explicit forwarding policy allow only the desired LAN-to-LAN traffic. Do not add broad any-to-any forwarding rules.
 7. Check the tunnel status in both panels. A nonzero latest handshake and increasing transfer counters indicate peer communication; they do not alone prove end-to-end LAN routing.
 
-## Route only selected L2TP clients through the remote peer (IPv4)
+## Route an L2TP client subnet through the remote peer (IPv4)
 
-The local tunnel form also has an explicit **عبور ترافیک کاربران انتخاب‌شده** mode. It requires the actual IPv4 PPP client subnet used by xl2tpd/pppd (for example `10.8.0.0/24`). In this mode:
+The local tunnel form also has an explicit **عبور ترافیک زیرشبکه L2TP** mode. It requires the actual IPv4 PPP client subnet used by xl2tpd/pppd (for example `10.8.0.0/24`). It routes every client whose PPP address belongs to that subnet; it does not yet select individual accounts. In this mode:
 
 - MULTI-X installs a dedicated routing table and a source-based `ip rule` for that subnet only.
 - The WireGuard config uses `Table = off`; it does not replace the server's own main default route.
