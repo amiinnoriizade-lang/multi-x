@@ -20,29 +20,34 @@ def main():
         raise SystemExit("usage: accounting.py {up|down|poll}")
     action = sys.argv[1]
     if action == "up":
-        # Validate hook identity before touching the database. If schema setup
-        # itself fails, do not leave an authenticated PPP link unaccounted.
         username = os.environ.get("PEERNAME", "")
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         remote_ip = os.environ.get("PPP_REMOTE") or os.environ.get("IPREMOTE", "")
         if not iface:
             raise SystemExit("PPP up hook is missing interface name")
+        hook_pid = os.environ.get("PPPD_PID")
         if not username:
-            l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, pppd_pid)
+            l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, hook_pid)
             raise SystemExit("PPP up hook is missing authenticated peer name")
+        # pppd exports its own PID to ip-up. Verify it against /proc and the
+        # expected xl2tpd options before using it, with pppN.pid as primary.
+        pppd_pid = l2tp_engine._pppd_pid_for_iface(
+            iface, PPP_PID_DIR, PROC_DIR, hook_pid
+        )
+        if pppd_pid is None:
+            l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, hook_pid)
+            raise SystemExit("PPP up hook cannot verify the owning pppd process")
         try:
-            # ip-up.d is launched through run-parts on Debian/Ubuntu, so
-            # PPID belongs to run-parts, not pppd. Resolve the real daemon PID
-            # from pppN.pid and verify its /proc command line instead.
-            pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR, os.environ.get("PPPD_PID"))
-            if pppd_pid is None:
-                l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR, os.environ.get("PPPD_PID"))
-                raise SystemExit("PPP up hook cannot verify the owning pppd process")
             l2tp_engine.init_schema(DB)
-            l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip, pppd_pid=pppd_pid)
         except Exception:
-            l2tp_engine._terminate_pppd_iface(iface)
+            l2tp_engine._terminate_pppd_iface(
+                iface, PPP_PID_DIR, PROC_DIR, pppd_pid
+            )
             raise
+        # session_up owns its own fail-closed cleanup after schema setup.
+        l2tp_engine.session_up(
+            DB, ONLINE, username, iface, remote_ip, pppd_pid=pppd_pid
+        )
     elif action == "down":
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         if not iface:
