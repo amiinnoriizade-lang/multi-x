@@ -122,9 +122,10 @@ def _write_lines_atomic(path, lines):
             f.write("\n".join(lines).rstrip() + "\n")
             f.flush()
             os.fsync(f.fileno())
+        # The temporary file already has the final restrictive mode;
+        # rename preserves it and avoids a fallible operation after replacement.
         os.chmod(temp_name, 0o600)
         os.replace(temp_name, p)
-        os.chmod(p, 0o600)
     finally:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
