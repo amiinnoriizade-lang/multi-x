@@ -61,8 +61,8 @@ MULTI-X is a new standalone deployment intended for a clean, dedicated server. T
 - Both payment paths use one fulfillment pipeline to prevent duplicate account creation.
 - Never store full card security codes or expose payment-provider secrets to the Telegram bot.
 
-## WireGuard site-to-site tunnel (future stage)
+## WireGuard site-to-site tunnel (initial implementation)
 
-The tunnel connects two servers so selected VPN-client traffic can enter one server and exit through the other. It is intentionally deferred until the core panel and account lifecycle are complete.
+The panel can create, inspect, and delete a WireGuard interface through the root-only engine. Private keys remain on the local server with mode 0600; only public keys are returned. The current version supports one peer per interface and explicit non-default routes. Provider firewall opening, LAN forwarding policy, NAT, multi-peer management, and real two-server acceptance testing remain outstanding.
 
-See [docs/WIREGUARD-SITE-TO-SITE.md](docs/WIREGUARD-SITE-TO-SITE.md) for intended behavior and safety requirements.
+See [docs/WIREGUARD-SITE-TO-SITE.md](docs/WIREGUARD-SITE-TO-SITE.md) for setup steps and limitations.
