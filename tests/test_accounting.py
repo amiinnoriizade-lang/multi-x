@@ -1,6 +1,10 @@
 import os
 import sys
 import unittest
+import sqlite3
+import subprocess
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import accounting
@@ -55,6 +59,49 @@ class AccountingHookTests(unittest.TestCase):
         _, _, down = self.run_action("down", {"IFNAME": "ppp8", "PEERNAME": "client eight"})
         down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3',
                                      accounting.ONLINE, "ppp8", username="client eight")
+
+    def test_installed_ppp_hook_wrappers_run_full_accounting_lifecycle(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "multi-x.sqlite3")
+            chap = str(Path(tmp) / "chap-secrets")
+            online = Path(tmp) / "online"
+            online.mkdir()
+            Path(chap).write_text("# test users\\n", encoding="utf-8")
+            accounting.l2tp_engine.init_schema(db)
+            accounting.l2tp_engine.create_account(db, chap, "s" * 48, "hook_lifecycle_user")
+
+            env = os.environ.copy()
+            env.update({
+                "MULTIX_HOME": str(root),
+                "MULTIX_DB": db,
+                "MULTIX_CHAP_SECRETS": chap,
+                "MULTIX_ONLINE_DIR": str(online),
+                "PEERNAME": "hook_lifecycle_user",
+                "IFNAME": "ppp77",
+                "IPREMOTE": "192.0.2.77",
+            })
+            up = subprocess.run(["/bin/sh", str(root / "scripts/multix-ppp-up")],
+                                env=env, capture_output=True, text=True)
+            self.assertEqual(up.returncode, 0, up.stderr)
+            self.assertTrue((online / "ppp77").exists())
+
+            with sqlite3.connect(db) as conn:
+                active = conn.execute(
+                    "SELECT username,ended_at FROM vpn_sessions WHERE iface='ppp77'"
+                ).fetchone()
+            self.assertEqual(active[0], "hook_lifecycle_user")
+            self.assertIsNone(active[1])
+
+            down = subprocess.run(["/bin/sh", str(root / "scripts/multix-ppp-down")],
+                                  env=env, capture_output=True, text=True)
+            self.assertEqual(down.returncode, 0, down.stderr)
+            self.assertFalse((online / "ppp77").exists())
+            with sqlite3.connect(db) as conn:
+                ended = conn.execute(
+                    "SELECT ended_at FROM vpn_sessions WHERE iface='ppp77'"
+                ).fetchone()[0]
+            self.assertIsNotNone(ended)
 
     def test_down_hook_rejects_missing_interface(self):
         with self.assertRaisesRegex(SystemExit, "missing interface name"):
