@@ -11,7 +11,7 @@ Group=root
 UMask=0027
 EnvironmentFile=/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
-ExecStartPre=/usr/bin/install -d -o root -g multix -m 0750 /run/multi-x
+ExecStartPre=/usr/bin/install -d -o multix -g multix -m 0700 /run/multi-x/openvpn
 ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf
 Restart=always
 RestartSec=3
@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/multi-x /run/multi-x
+ReadWritePaths=/var/lib/multi-x /run/multi-x/openvpn
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
