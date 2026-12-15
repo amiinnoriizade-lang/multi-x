@@ -97,7 +97,15 @@ def validate_tunnel(data):
         raise WireGuardError("Local and peer tunnel addresses must be distinct and use the same IP family")
     if local.network != peer.network:
         raise WireGuardError("Local and peer tunnel addresses must belong to the same tunnel subnet")
-    routes = validate_networks(data.get("allowed_ips"), local.version)
+    traffic_mode = str(data.get("traffic_mode", "site_to_site"))
+    if traffic_mode not in ("site_to_site", "client_egress", "exit_gateway"):
+        raise WireGuardError("Unsupported traffic mode")
+    if traffic_mode == "exit_gateway":
+        if data.get("allowed_ips"):
+            raise WireGuardError("Exit-gateway routes are derived from the client subnet; leave AllowedIPs empty")
+        routes = []
+    else:
+        routes = validate_networks(data.get("allowed_ips"), local.version)
     if any(ipaddress.ip_network(route).overlaps(local.network) for route in routes):
         raise WireGuardError("Peer routes must not overlap the tunnel transport subnet")
     listen_port = data.get("listen_port", 51820)
@@ -106,9 +114,6 @@ def validate_tunnel(data):
     keepalive = data.get("persistent_keepalive", 25)
     if isinstance(keepalive, bool) or not isinstance(keepalive, int) or not 0 <= keepalive <= 65535:
         raise WireGuardError("Persistent keepalive must be between 0 and 65535 seconds")
-    traffic_mode = str(data.get("traffic_mode", "site_to_site"))
-    if traffic_mode not in ("site_to_site", "client_egress", "exit_gateway"):
-        raise WireGuardError("Unsupported traffic mode")
     source_subnet = None
     route_table = None
     route_priority = None
@@ -166,8 +171,8 @@ def render_config(data, private_key):
     allowed_routes = list(config["allowed_ips"])
     if config["traffic_mode"] == "client_egress":
         allowed_routes.append("0.0.0.0/0")
-    elif config["traffic_mode"] == "exit_gateway" and config["source_subnet"] not in allowed_routes:
-        allowed_routes.append(config["source_subnet"])
+    elif config["traffic_mode"] == "exit_gateway":
+        allowed_routes = [config["source_subnet"]]
     allowed = ", ".join(allowed_routes + [config["peer_ip"] + ("/128" if ":" in config["peer_ip"] else "/32")])
     lines = [
         "[Interface]",
