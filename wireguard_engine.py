@@ -107,14 +107,15 @@ def validate_tunnel(data):
     if isinstance(keepalive, bool) or not isinstance(keepalive, int) or not 0 <= keepalive <= 65535:
         raise WireGuardError("Persistent keepalive must be between 0 and 65535 seconds")
     traffic_mode = str(data.get("traffic_mode", "site_to_site"))
-    if traffic_mode not in ("site_to_site", "client_egress"):
+    if traffic_mode not in ("site_to_site", "client_egress", "exit_gateway"):
         raise WireGuardError("Unsupported traffic mode")
     source_subnet = None
     route_table = None
     route_priority = None
-    if traffic_mode == "client_egress":
+    wan_interface = None
+    if traffic_mode in ("client_egress", "exit_gateway"):
         if local.version != 4:
-            raise WireGuardError("Client egress mode currently supports IPv4 only")
+            raise WireGuardError("Selected-client routing currently supports IPv4 only")
         try:
             source = ipaddress.ip_network(str(data.get("source_subnet", "")), strict=False)
         except ValueError:
@@ -123,10 +124,17 @@ def validate_tunnel(data):
             raise WireGuardError("Client source subnet must be an explicit IPv4 subnet")
         if source.overlaps(local.network):
             raise WireGuardError("Client source subnet must not overlap the tunnel subnet")
-        suffix = int(interface[2:])
-        route_table = 200000 + suffix
-        route_priority = 200000 + suffix
         source_subnet = str(source)
+        if traffic_mode == "client_egress":
+            suffix = int(interface[2:])
+            route_table = 200000 + suffix
+            route_priority = 200000 + suffix
+        else:
+            wan_interface = str(data.get("wan_interface", "")).strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}", wan_interface):
+                raise WireGuardError("A valid WAN interface name is required for exit-gateway mode")
+            if wan_interface == interface:
+                raise WireGuardError("WAN interface must differ from the WireGuard interface")
     return {
         "interface": interface,
         "peer_endpoint": endpoint,
@@ -141,6 +149,7 @@ def validate_tunnel(data):
         "source_subnet": source_subnet,
         "route_table": route_table,
         "route_priority": route_priority,
+        "wan_interface": wan_interface,
     }
 
 
@@ -157,6 +166,8 @@ def render_config(data, private_key):
     allowed_routes = list(config["allowed_ips"])
     if config["traffic_mode"] == "client_egress":
         allowed_routes.append("0.0.0.0/0")
+    elif config["traffic_mode"] == "exit_gateway" and config["source_subnet"] not in allowed_routes:
+        allowed_routes.append(config["source_subnet"])
     allowed = ", ".join(allowed_routes + [config["peer_ip"] + ("/128" if ":" in config["peer_ip"] else "/32")])
     lines = [
         "[Interface]",
@@ -175,6 +186,13 @@ def render_config(data, private_key):
             f"PostUp = ip rule add from {source} table {table} priority {priority}",
             f"PostDown = ip rule del from {source} table {table} priority {priority} 2>/dev/null || true",
             f"PostDown = ip route del default dev %i table {table} 2>/dev/null || true",
+        ])
+    elif config["traffic_mode"] == "exit_gateway":
+        interface = config["interface"]
+        lines.extend([
+            "PostUp = sysctl -w net.ipv4.ip_forward=1",
+            f"PostUp = nft -f /etc/multi-x/wireguard/{interface}.nft",
+            f"PostDown = nft delete table inet {interface} 2>/dev/null || true; nft delete table ip {interface}_nat 2>/dev/null || true",
         ])
     lines.extend([
         "",
