@@ -38,7 +38,7 @@ To return to ordinary site-to-site routing, delete the tunnel and recreate it in
 
 ## Safety and limitations
 
-- Default routes (0.0.0.0/0 and ::/0) are rejected. Only explicit routes are accepted; routes overlapping the tunnel transport subnet are rejected.
+- User-supplied default routes (0.0.0.0/0 and ::/0) are rejected in ordinary site-to-site mode. Client-egress mode generates its own IPv4 0.0.0.0/0 AllowedIPs with `Table = off` and a source-only policy rule; it does not change the host's main default route. Routes overlapping the tunnel transport subnet are rejected.
 - The module currently creates one peer per interface. Multi-peer editing, peer rotation, automatic host-firewall integration, and full two-server policy acceptance testing are not implemented. Selected-client source routing is IPv4-only and does not change the local server's main default route.
 - Interface deletion disables its systemd unit, removes its config and stops the interface. Back up configuration securely before deleting.
 - The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
