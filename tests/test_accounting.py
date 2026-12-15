@@ -39,6 +39,11 @@ class AccountingHookTests(unittest.TestCase):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
         down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7")
 
+    def test_down_hook_passes_authenticated_peer_identity(self):
+        _, _, down = self.run_action("down", {"IFNAME": "ppp8", "PEERNAME": "client eight"})
+        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3',
+                                     accounting.ONLINE, "ppp8", username="client eight")
+
     def test_down_hook_rejects_missing_interface(self):
         with self.assertRaisesRegex(SystemExit, "missing interface name"):
             self.run_action("down", {})
