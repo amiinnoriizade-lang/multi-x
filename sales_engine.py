@@ -62,6 +62,15 @@ def init_schema(db_path):
             received_at INTEGER NOT NULL,
             UNIQUE(provider,event_id)
         )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS payment_reviews(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            order_id INTEGER NOT NULL REFERENCES orders(id),
+            decision TEXT NOT NULL CHECK(decision IN ('approved','rejected')),
+            reviewer TEXT,
+            note TEXT NOT NULL DEFAULT '',
+            reviewed_at INTEGER NOT NULL
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_payment_reviews_order ON payment_reviews(order_id, id DESC)")
         c.execute("""CREATE TABLE IF NOT EXISTS order_fulfillments(
             order_id INTEGER PRIMARY KEY REFERENCES orders(id),
             vpn_username TEXT NOT NULL UNIQUE,
@@ -174,14 +183,18 @@ def attach_receipt(db_path, order_id, stored_path, sha256):
 def list_orders(db_path, limit=100):
     with connect(db_path) as c:
         rows = c.execute("""SELECT o.*,cu.display_name,cu.telegram_id,p.name AS plan_name,
-            r.sha256 AS receipt_sha256 FROM orders o
+            r.sha256 AS receipt_sha256,r.submitted_at AS receipt_submitted_at,
+            pr.decision AS review_decision,pr.reviewer AS reviewed_by,
+            pr.note AS review_note,pr.reviewed_at
+            FROM orders o
             JOIN customers cu ON cu.id=o.customer_id JOIN plans p ON p.id=o.plan_id
             LEFT JOIN payment_receipts r ON r.id=(SELECT MAX(id) FROM payment_receipts WHERE order_id=o.id)
+            LEFT JOIN payment_reviews pr ON pr.id=(SELECT MAX(id) FROM payment_reviews WHERE order_id=o.id)
             ORDER BY o.id DESC LIMIT ?""", (max(1, min(int(limit), 500)),)).fetchall()
         return [dict(r) for r in rows]
 
 
-def approve_manual(db_path, order_id):
+def approve_manual(db_path, order_id, reviewer=None, note=""):
     with connect(db_path) as c:
         order = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes,cu.telegram_id
             FROM orders o JOIN plans p ON p.id=o.plan_id
@@ -191,17 +204,25 @@ def approve_manual(db_path, order_id):
         if not c.execute("SELECT 1 FROM payment_receipts WHERE order_id=?", (order_id,)).fetchone():
             raise SalesError("A receipt is required before approval")
         if order["status"] == "review":
-            c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (int(time.time()), order_id))
+            now = int(time.time())
+            c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (now, order_id))
+            c.execute("""INSERT INTO payment_reviews(order_id,decision,reviewer,note,reviewed_at)
+                VALUES(?,'approved',?,?,?)""",
+                (order_id, None if reviewer is None else str(reviewer), str(note or "")[:500], now))
         approved = c.execute("SELECT * FROM orders WHERE id=?", (order_id,)).fetchone()
         return dict(approved)
 
 
-def reject_manual(db_path, order_id):
+def reject_manual(db_path, order_id, reviewer=None, note=""):
     with connect(db_path) as c:
         order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
         if not order or order["payment_method"] != "card_transfer" or order["status"] != "review":
             raise SalesError("Order is not awaiting manual review")
-        c.execute("UPDATE orders SET status='rejected',updated_at=? WHERE id=?", (int(time.time()), order_id))
+        now = int(time.time())
+        c.execute("UPDATE orders SET status='rejected',updated_at=? WHERE id=?", (now, order_id))
+        c.execute("""INSERT INTO payment_reviews(order_id,decision,reviewer,note,reviewed_at)
+            VALUES(?,'rejected',?,?,?)""",
+            (order_id, None if reviewer is None else str(reviewer), str(note or "")[:500], now))
     return {"order_id": order_id, "status": "rejected"}
 
 
