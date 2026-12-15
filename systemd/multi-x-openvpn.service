@@ -11,7 +11,6 @@ Group=root
 UMask=0027
 EnvironmentFile=/etc/multi-x/multi-x.env
 Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
-ExecStartPre=/usr/bin/install -d -o multix -g multix -m 0700 /run/multi-x/openvpn
 ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf
 Restart=always
 RestartSec=3
