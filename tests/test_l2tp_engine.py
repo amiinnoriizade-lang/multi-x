@@ -356,6 +356,39 @@ class L2TPEngineTests(unittest.TestCase):
             self.assertFalse(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
             kill.assert_not_called()
 
+    def test_disabled_session_disconnect_is_retried_until_pppd_is_found(self):
+        import l2tp_engine
+        from unittest.mock import patch
+
+        create_account(self.db, self.chap, "x" * 40, "retry_disabled_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp49" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "retry_disabled_user", "ppp49",
+                   sysfs_dir=str(sysroot))
+        set_enabled(self.db, self.chap, "x" * 40, "retry_disabled_user", False)
+
+        pid_dir = Path(self.tmp.name) / "run-retry"
+        proc_dir = Path(self.tmp.name) / "proc-retry"
+        pid_dir.mkdir()
+        proc_dir.mkdir()
+        first = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+            sysfs_dir=str(sysroot), pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+        self.assertEqual(first["retried_blocked_sessions"], ["retry_disabled_user"])
+
+        (pid_dir / "ppp49.pid").write_text("55449")
+        (proc_dir / "55449").mkdir()
+        (proc_dir / "55449" / "cmdline").write_bytes(
+            b"pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+        )
+        with patch.object(l2tp_engine.os, "kill") as kill:
+            second = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                sysfs_dir=str(sysroot), pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+        self.assertEqual(second["retried_blocked_sessions"], ["retry_disabled_user"])
+        kill.assert_called_once()
+
     def test_quota_exhaustion_disconnects_matching_pppd_process(self):
         create_account(self.db, self.chap, "x" * 40, "disconnect_quota", quota_bytes=1)
         iface = Path(self.tmp.name) / "sys" / "ppp20" / "statistics"
