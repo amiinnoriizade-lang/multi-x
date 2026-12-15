@@ -727,11 +727,8 @@ async def zarinpal_callback(request: Request):
                 JOIN customers cu ON cu.id=o.customer_id WHERE o.id=?""", (order["id"],)).fetchone()
         if telegram_token and customer and customer["telegram_id"]:
             import httpx
-            message = (f'پرداخت تأیید شد.
-نام کاربری: {result["username"]}
-'
-                       f'رمز عبور: {result["password"]}
-رمز را در جای امن ذخیره کنید.')
+            message = (f'پرداخت تأیید شد.\nنام کاربری: {result["username"]}\n'
+                       f'رمز عبور: {result["password"]}\nرمز را در جای امن ذخیره کنید.')
             try:
                 async with httpx.AsyncClient(timeout=10) as client:
                     await client.post(f"https://api.telegram.org/bot{telegram_token}/sendMessage",
