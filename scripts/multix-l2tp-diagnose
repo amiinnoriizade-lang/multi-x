@@ -28,10 +28,10 @@ if [[ "$(stat -c '%a' /etc/multi-x/openvpn/ca.key 2>/dev/null)" == "600" ]]; the
 else
   fail "OpenVPN CA private key permissions must be 0600"
 fi
-if [[ "$(stat -c '%a' /etc/multi-x/openvpn/server.key 2>/dev/null)" == "640" ]]; then
-  pass "OpenVPN server key permissions are 0640"
+if [[ "$(stat -c '%a' /etc/multi-x/openvpn/server.key 2>/dev/null)" == "600" ]]; then
+  pass "OpenVPN server key permissions are 0600"
 else
-  fail "OpenVPN server key permissions must be 0640"
+  fail "OpenVPN server key permissions must be 0600"
 fi
 if ip link show tun0 >/dev/null 2>&1; then
   pass "OpenVPN tun0 interface exists"
