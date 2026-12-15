@@ -7,6 +7,50 @@ import wireguard_runtime as runtime
 
 
 class WireGuardRuntimeTests(unittest.TestCase):
+    def test_prepare_key_stores_private_key_and_reuses_public_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append(args)
+                if args == ["wg", "genkey"]:
+                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\\n", stderr="")
+                if args == ["wg", "pubkey"]:
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\\n", stderr="")
+                raise AssertionError(args)
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
+                first = runtime.prepare_tunnel_key("mx123", directory)
+                second = runtime.prepare_tunnel_key("mx123", directory)
+            key_path = Path(directory) / ".mx123.pending.key"
+            self.assertEqual(first["public_key"], second["public_key"])
+            self.assertEqual(sum(call == ["wg", "genkey"] for call in calls), 1)
+            self.assertEqual(key_path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("private_key", first)
+
+    def test_create_consumes_prepared_key_without_regenerating_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pending = Path(directory) / ".mx123.pending.key"
+            pending.write_text("a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\\n")
+            pending.chmod(0o600)
+            data = {
+                "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
+                "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+                "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
+                "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
+                "persistent_keepalive": 25,
+            }
+            def fake_run(args, **kwargs):
+                if args[:2] == ["ip", "link"]:
+                    return Mock(returncode=1, stdout="", stderr="")
+                if args == ["wg", "genkey"]:
+                    raise AssertionError("prepared key should be reused")
+                if args == ["wg", "pubkey"]:
+                    self.assertIn("a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=", kwargs["input_text"])
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\\n", stderr="")
+                return Mock(returncode=0, stdout="", stderr="")
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
+                runtime.create_tunnel(data, directory)
+            self.assertFalse(pending.exists())
+
     def test_create_generates_private_config_with_restrictive_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             data = {
