@@ -229,7 +229,11 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 
 systemctl daemon-reload
-systemctl enable --now strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-web nginx multi-x-wireguard-boot
+# Debian package post-install scripts may start these daemons before our
+# configuration is written. Restart explicitly so the generated config loads.
+systemctl enable strongswan-starter xl2tpd
+systemctl restart strongswan-starter xl2tpd
+systemctl enable --now multi-x-engine multi-x-accounting multi-x-web nginx multi-x-wireguard-boot
 if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
