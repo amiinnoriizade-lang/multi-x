@@ -54,7 +54,7 @@ class AccountingHookTests(unittest.TestCase):
             proc = root / "proc"
             (proc / "8765").mkdir(parents=True)
             (proc / "8765" / "cmdline").write_bytes(
-                b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+                b"/usr/sbin/pppd\x00file\x00/etc/ppp/options.xl2tpd\x00"
             )
             self.assertEqual(
                 accounting.l2tp_engine._pppd_pid_for_iface(
@@ -64,7 +64,7 @@ class AccountingHookTests(unittest.TestCase):
             )
             (proc / "8766").mkdir()
             (proc / "8766" / "cmdline").write_bytes(
-                b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.other\\x00"
+                b"/usr/sbin/pppd\x00file\x00/etc/ppp/options.other\x00"
             )
             self.assertIsNone(
                 accounting.l2tp_engine._pppd_pid_for_iface(
