@@ -167,6 +167,10 @@ class OpenVPNEngineTests(unittest.TestCase):
         kill.assert_called_once_with("/run/fake.sock", "client1")
         self.assertEqual(ov.list_accounts(self.db)[0]["used_bytes"], 300)
 
+    def test_status_parser_skips_clients_without_valid_remote_address(self):
+        self.write_status([("client1", "UNDEF", 10, 20)])
+        self.assertEqual(ov.parse_status(str(self.status)), {})
+
     def test_status_parser_normalizes_address_family_prefix(self):
         self.write_status([("client1", "[AF_INET]198.51.100.10:40001", 10, 20)])
         parsed = ov.parse_status(str(self.status))
