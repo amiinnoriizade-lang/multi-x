@@ -322,6 +322,8 @@ nobind
 persist-key
 persist-tun
 remote-cert-tls server
+tls-version-min 1.2
+auth SHA256
 auth-user-pass
 auth-nocache
 data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
