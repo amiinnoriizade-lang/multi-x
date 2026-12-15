@@ -252,14 +252,12 @@ def claim_fulfillment(db_path, order_id, stale_after=300):
         c.execute("""UPDATE orders SET status='fulfilling',
             fulfillment_started_at=?,updated_at=? WHERE id=?""",
             (now, now, order_id))
-        if row["fulfillment_expires_at"] is None:
-            base = now
-            if row["renew_username"]:
-                account = c.execute("SELECT expires_at FROM vpn_accounts WHERE username=?",
-                                    (row["renew_username"],)).fetchone()
-                if not account:
-                    raise SalesError("Renewal VPN account no longer exists")
-                base = max(now, int(account["expires_at"] or now))
+        if row["renew_username"] and row["fulfillment_expires_at"] is None:
+            account = c.execute("SELECT expires_at FROM vpn_accounts WHERE username=?",
+                                (row["renew_username"],)).fetchone()
+            if not account:
+                raise SalesError("Renewal VPN account no longer exists")
+            base = max(now, int(account["expires_at"] or now))
             expiry = base + int(row["duration_days"]) * 86400
             c.execute("UPDATE orders SET fulfillment_expires_at=? WHERE id=?", (expiry, order_id))
         claimed = c.execute("""SELECT o.*,p.duration_days,p.quota_bytes
