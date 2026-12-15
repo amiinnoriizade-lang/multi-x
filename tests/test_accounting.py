@@ -48,6 +48,30 @@ class AccountingHookTests(unittest.TestCase):
         up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp44", "",
                                    pppd_pid=4321)
 
+    def test_pppd_pid_fallback_requires_matching_live_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc = root / "proc"
+            (proc / "8765").mkdir(parents=True)
+            (proc / "8765" / "cmdline").write_bytes(
+                b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+            )
+            self.assertEqual(
+                accounting.l2tp_engine._pppd_pid_for_iface(
+                    "ppp47", str(root / "missing-pids"), str(proc), "8765"
+                ),
+                8765,
+            )
+            (proc / "8766").mkdir()
+            (proc / "8766" / "cmdline").write_bytes(
+                b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.other\\x00"
+            )
+            self.assertIsNone(
+                accounting.l2tp_engine._pppd_pid_for_iface(
+                    "ppp47", str(root / "missing-pids"), str(proc), "8766"
+                )
+            )
+
     def test_up_hook_uses_verified_pppd_pid_when_pid_file_is_missing(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=7654) as pid_lookup, \
              patch.object(accounting.l2tp_engine, "session_up") as up, \
