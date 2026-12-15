@@ -11,6 +11,8 @@ CHAP = os.environ.get("MULTIX_CHAP_SECRETS", "/etc/ppp/chap-secrets")
 ONLINE = os.environ.get("MULTIX_ONLINE_DIR", "/run/l2tp-online")
 SECRET = os.environ.get("MULTIX_SESSION_SECRET", "")
 SYSFS = os.environ.get("MULTIX_SYSFS_NET", "/sys/class/net")
+PPP_PID_DIR = os.environ.get("MULTIX_PPP_PID_DIR", "/run")
+PROC_DIR = os.environ.get("MULTIX_PROC_DIR", "/proc")
 
 
 def main():
@@ -32,7 +34,10 @@ def main():
             # ip-up.d is launched through run-parts on Debian/Ubuntu, so
             # PPID belongs to run-parts, not pppd. Resolve the real daemon PID
             # from pppN.pid and verify its /proc command line instead.
-            pppd_pid = l2tp_engine._pppd_pid_for_iface(iface)
+            pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR)
+            if pppd_pid is None:
+                l2tp_engine._terminate_pppd_iface(iface, PPP_PID_DIR, PROC_DIR)
+                raise SystemExit("PPP up hook cannot verify the owning pppd process")
             l2tp_engine.init_schema(DB)
             l2tp_engine.session_up(DB, ONLINE, username, iface, remote_ip, pppd_pid=pppd_pid)
         except Exception:
@@ -45,7 +50,13 @@ def main():
         username = os.environ.get("PEERNAME") or None
         # The down hook runs before pppd exits; its PID file should still exist.
         # Never use the wrapper's PPID, which may identify run-parts.
-        pppd_pid = l2tp_engine._pppd_pid_for_iface(iface)
+        pppd_pid = l2tp_engine._pppd_pid_for_iface(iface, PPP_PID_DIR, PROC_DIR)
+        if pppd_pid is None:
+            # Do not let an unverifiable delayed hook close a possibly reused
+            # pppN session. The accounting poller will close it after sysfs
+            # confirms that the interface has disappeared.
+            print("PPP down hook cannot verify pppd PID; deferring cleanup", file=sys.stderr)
+            return
         l2tp_engine.init_schema(DB)
         l2tp_engine.session_down(DB, ONLINE, iface, username=username, pppd_pid=pppd_pid)
     else:
