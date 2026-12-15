@@ -19,7 +19,9 @@ def load_preflight():
     if not match:
         raise AssertionError("L2TP subnet preflight Python block was not found")
     namespace = {}
-    exec(compile(match.group(1), "install.sh:l2tp-subnet-preflight", "exec"), namespace)
+    body = "\\n".join("    " + line for line in match.group(1).splitlines())
+    source = "def check_l2tp_subnet_is_free():\\n" + body + "\\n"
+    exec(compile(source, "install.sh:l2tp-subnet-preflight", "exec"), namespace)
     return namespace
 
 
