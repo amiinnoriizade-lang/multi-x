@@ -318,10 +318,12 @@ class PanelTests(unittest.TestCase):
         customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
             "display_name": "Callback buyer"
         })
-        order = self.client.post("/api/sales/orders", headers=self.headers(), json={
-            "customer_id": customer.json()["customer"]["id"],
-            "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
-        })
+        with patch.dict(os.environ, {"MULTIX_ZARINPAL_MERCHANT_ID": "merchant-test"}):
+            order = self.client.post("/api/sales/orders", headers=self.headers(), json={
+                "customer_id": customer.json()["customer"]["id"],
+                "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
+            })
+        self.assertEqual(order.status_code, 200, order.text)
         oid = order.json()["order"]["id"]
         sales_engine.save_gateway_authority(app.DB_PATH, oid, "A-cancel-unverified")
         response = self.client.get(
