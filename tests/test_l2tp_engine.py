@@ -835,5 +835,44 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertTrue(any(x["username"] == "commit_disable" for x in list_accounts(self.db)))
 
 
+    def test_delayed_old_peer_down_hook_cannot_close_reused_interface(self):
+        create_account(self.db, self.chap, "x" * 40, "old_peer")
+        create_account(self.db, self.chap, "x" * 40, "new_peer")
+        sysroot = Path(self.tmp.name) / "sys-reused-down"
+        stats = sysroot / "ppp56" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "old_peer", "ppp56",
+                   sysfs_dir=str(sysroot))
+        rx.write_text("7")
+        tx.write_text("9")
+        # A new pppd process gets the same Linux interface name and resets counters.
+        rx.write_text("1")
+        tx.write_text("2")
+        session_up(self.db, str(self.online), "new_peer", "ppp56",
+                   sysfs_dir=str(sysroot))
+
+        session_down(self.db, str(self.online), "ppp56",
+                     sysfs_dir=str(sysroot), username="old_peer")
+        with __import__("sqlite3").connect(self.db) as conn:
+            active = conn.execute(
+                "SELECT username,ended_at FROM vpn_sessions WHERE iface='ppp56' AND ended_at IS NULL"
+            ).fetchone()
+        self.assertEqual(active[0], "new_peer")
+        self.assertIsNone(active[1])
+        self.assertTrue((self.online / "ppp56").exists())
+
+        session_down(self.db, str(self.online), "ppp56",
+                     sysfs_dir=str(sysroot), username="new_peer")
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp56' AND username='new_peer'"
+            ).fetchone()[0]
+        self.assertIsNotNone(ended)
+        self.assertFalse((self.online / "ppp56").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
