@@ -96,6 +96,31 @@ class SalesEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "paid")
         duplicate = mark_gateway_paid(self.db, order["id"], "provider", "event-1", True)
         self.assertTrue(duplicate["duplicate_event"])
+        self.assertEqual(duplicate["status"], "paid")
+        with self.assertRaises(SalesError):
+            mark_gateway_paid(self.db, order["id"], "provider", "different-event", True)
+
+
+    def test_gateway_authority_cannot_be_replaced_after_assignment(self):
+        order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        first = sales_engine.save_gateway_authority(self.db, order["id"], "authority-one")
+        self.assertEqual(first["authority"], "authority-one")
+        duplicate = sales_engine.save_gateway_authority(self.db, order["id"], "authority-one")
+        self.assertTrue(duplicate["duplicate"])
+        with self.assertRaises(SalesError):
+            sales_engine.save_gateway_authority(self.db, order["id"], "authority-two")
+        self.assertEqual(sales_engine.get_order(self.db, order["id"])["gateway_authority"], "authority-one")
+
+    def test_gateway_reference_cannot_be_reused_by_another_order(self):
+        first = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        second = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        mark_gateway_paid(self.db, first["id"], "zarinpal", "authority-first", True, "ref-unique")
+        with self.assertRaises(SalesError):
+            mark_gateway_paid(self.db, second["id"], "zarinpal", "authority-second", True, "ref-unique")
+        self.assertEqual(sales_engine.get_order(self.db, second["id"])["status"], "pending")
+        with sales_engine.connect(self.db) as conn:
+            count = conn.execute("SELECT COUNT(*) FROM payment_events WHERE order_id=?", (second["id"],)).fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_fulfillment_claim_is_exclusive_until_released(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "card_transfer")
