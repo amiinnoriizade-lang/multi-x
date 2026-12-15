@@ -28,6 +28,27 @@ class L2TPEngineTests(unittest.TestCase):
         mode = stat.S_IMODE(Path(self.chap).stat().st_mode)
         self.assertEqual(mode, 0o600)
 
+    def test_zero_quota_means_unlimited_and_does_not_block_session(self):
+        created = create_account(self.db, self.chap, "x" * 40, "unlimited_zero", quota_bytes=0)
+        self.assertIsNone(created["quota_bytes"])
+        self.assertIsNone(list_accounts(self.db)[0]["quota_bytes"])
+        sysroot = Path(self.tmp.name) / "sys-zero-quota"
+        stats = sysroot / "ppp61" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "unlimited_zero", "ppp61",
+                   sysfs_dir=str(sysroot))
+        self.assertEqual(len(active_sessions(self.db, str(sysroot))), 1)
+
+    def test_schema_migration_normalizes_legacy_zero_quota(self):
+        create_account(self.db, self.chap, "x" * 40, "legacy_zero_quota")
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET quota_bytes=0 WHERE username='legacy_zero_quota'")
+        init_schema(self.db)
+        row = next(item for item in list_accounts(self.db) if item["username"] == "legacy_zero_quota")
+        self.assertIsNone(row["quota_bytes"])
+
     def test_create_and_list_without_touching_unmanaged_lines(self):
         created = create_account(self.db, self.chap, "x" * 40, "customer_1", quota_bytes=100000)
         self.assertEqual(len(created["password"]), 20)
