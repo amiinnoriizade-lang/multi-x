@@ -203,6 +203,7 @@ iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comm
 netfilter-persistent save
 
 install -m 0644 systemd/multi-x-wireguard@.service /etc/systemd/system/multi-x-wireguard@.service
+install -m 0644 systemd/multi-x-wireguard-boot.service /etc/systemd/system/multi-x-wireguard-boot.service
 install -m 0644 systemd/multi-x-engine.service /etc/systemd/system/multi-x-engine.service
 install -m 0644 systemd/multi-x-web.service /etc/systemd/system/multi-x-web.service
 install -m 0644 systemd/multi-x-accounting.service /etc/systemd/system/multi-x-accounting.service
@@ -227,7 +228,7 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 
 systemctl daemon-reload
-systemctl enable --now strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-web nginx
+systemctl enable --now strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-web nginx multi-x-wireguard-boot
 if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
