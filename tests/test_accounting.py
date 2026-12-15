@@ -48,6 +48,17 @@ class AccountingHookTests(unittest.TestCase):
         up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp44", "",
                                    pppd_pid=4321)
 
+    def test_up_hook_uses_verified_pppd_pid_when_pid_file_is_missing(self):
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=7654) as pid_lookup, \
+             patch.object(accounting.l2tp_engine, "session_up") as up, \
+             patch.object(accounting.l2tp_engine, "init_schema"), \
+             patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp46", "PPPD_PID": "7654"}, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", "up"]):
+            accounting.main()
+        pid_lookup.assert_called_once_with("ppp46", accounting.PPP_PID_DIR, accounting.PROC_DIR, "7654")
+        up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp46", "",
+                                   pppd_pid=7654)
+
     def test_down_hook_uses_verified_pid_file_not_wrapper_ppid(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4322) as pid_lookup, \
              patch.object(accounting.l2tp_engine, "session_down") as down, \
