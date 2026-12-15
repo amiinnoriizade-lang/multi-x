@@ -103,7 +103,7 @@ async def choose_renewal_account(update: Update, context: ContextTypes.DEFAULT_T
             label = f'{plan["name"]} | {plan["duration_days"]} روز | {quota} | {plan["price_minor"]:,} {plan["currency"]}'
             keyboard.append([InlineKeyboardButton(label[:60], callback_data=f'renewplan:{plan["id"]}')])
         await query.edit_message_text(
-            f'تمدید سرویس {account["username"]}\\nبسته تمدید را انتخاب کنید:',
+            f'تمدید سرویس {account["username"]}\nبسته تمدید را انتخاب کنید:',
             reply_markup=InlineKeyboardMarkup(keyboard))
     except (ValueError, sales_engine.SalesError) as exc:
         await query.edit_message_text(f"امکان ادامه تمدید نیست: {str(exc)[:180]}")
