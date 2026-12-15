@@ -35,6 +35,54 @@ class OpenVPNEngineTests(unittest.TestCase):
                                  username, "1", "1", "AES-256-GCM"])
             writer.writerow(["END"])
 
+    def test_installed_auth_and_session_hooks_run_end_to_end(self):
+        import os
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        self.create()
+        auth_file = Path(self.tmp.name) / "credentials"
+        auth_file.write_text("client1\\nsecret\\n", encoding="utf-8")
+        env = os.environ.copy()
+        env["MULTIX_DB"] = self.db
+        auth = subprocess.run(
+            [__import__("sys").executable, str(root / "scripts/multix-openvpn-auth"), str(auth_file)],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(auth.returncode, 0, auth.stderr)
+
+        env.update({
+            "username": "client1",
+            "common_name": "client1",
+            "trusted_ip": "198.51.100.10",
+            "trusted_port": "40001",
+        })
+        connected = subprocess.run(
+            [__import__("sys").executable, str(root / "scripts/multix-openvpn-connect")],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(connected.returncode, 0, connected.stderr)
+        disconnected = subprocess.run(
+            [__import__("sys").executable, str(root / "scripts/multix-openvpn-disconnect")],
+            env={**env, "bytes_received": "120", "bytes_sent": "80"},
+            capture_output=True, text=True,
+        )
+        self.assertEqual(disconnected.returncode, 0, disconnected.stderr)
+        self.assertEqual(ov.list_accounts(self.db)[0]["used_bytes"], 200)
+
+    def test_auth_hook_rejects_bad_password(self):
+        import os
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parents[1]
+        self.create()
+        auth_file = Path(self.tmp.name) / "credentials"
+        auth_file.write_text("client1\\nwrong\\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(root / "scripts/multix-openvpn-auth"), str(auth_file)],
+            env={**os.environ, "MULTIX_DB": self.db}, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+
     def test_password_is_salted_and_authentication_checks_account_state(self):
         self.create()
         row = ov.list_accounts(self.db)[0]
