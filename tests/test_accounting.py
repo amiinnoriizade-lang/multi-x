@@ -46,7 +46,7 @@ class AccountingHookTests(unittest.TestCase):
             for pid in ("8765", "8766"):
                 (proc_dir / pid).mkdir(parents=True)
                 (proc_dir / pid / "cmdline").write_bytes(
-                    b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+                    b"/usr/sbin/pppd\x00file\x00/etc/ppp/options.xl2tpd\x00"
                 )
             self.assertEqual(
                 accounting.l2tp_engine._pppd_pid_for_iface(
