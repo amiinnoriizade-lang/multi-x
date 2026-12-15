@@ -31,7 +31,8 @@ def main():
         iface = os.environ.get("PPP_IFACE") or os.environ.get("IFNAME", "")
         if not iface:
             raise SystemExit("PPP down hook is missing interface name")
-        l2tp_engine.session_down(DB, ONLINE, iface)
+        username = os.environ.get("PEERNAME") or None
+        l2tp_engine.session_down(DB, ONLINE, iface, username=username)
     else:
         if len(SECRET) < 32:
             raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
