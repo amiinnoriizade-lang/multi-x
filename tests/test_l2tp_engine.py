@@ -67,6 +67,43 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertNotEqual(first["password"], enabled["password"])
         self.assertIn(enabled["password"], Path(self.chap).read_text())
 
+    def test_disable_rolls_back_chap_entry_when_database_update_fails(self):
+        import sqlite3
+        create_account(self.db, self.chap, "x" * 40, "rollback_disable")
+        before = Path(self.chap).read_text()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("""CREATE TRIGGER reject_disable BEFORE UPDATE OF enabled ON vpn_accounts
+                BEGIN SELECT RAISE(ABORT, 'forced update failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            set_enabled(self.db, self.chap, "x" * 40, "rollback_disable", False)
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertTrue(list_accounts(self.db)[0]["enabled"])
+
+    def test_enable_rolls_back_chap_entry_when_database_update_fails(self):
+        import sqlite3
+        create_account(self.db, self.chap, "x" * 40, "rollback_enable")
+        set_enabled(self.db, self.chap, "x" * 40, "rollback_enable", False)
+        before = Path(self.chap).read_text()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("""CREATE TRIGGER reject_enable BEFORE UPDATE OF enabled ON vpn_accounts
+                BEGIN SELECT RAISE(ABORT, 'forced update failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            set_enabled(self.db, self.chap, "x" * 40, "rollback_enable", True)
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertFalse(list_accounts(self.db)[0]["enabled"])
+
+    def test_delete_rolls_back_chap_entry_when_database_delete_fails(self):
+        import sqlite3
+        create_account(self.db, self.chap, "x" * 40, "rollback_delete")
+        before = Path(self.chap).read_text()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("""CREATE TRIGGER reject_delete BEFORE DELETE ON vpn_accounts
+                BEGIN SELECT RAISE(ABORT, 'forced delete failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            delete_account(self.db, self.chap, "rollback_delete")
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertEqual(list_accounts(self.db)[0]["username"], "rollback_delete")
+
     def test_expired_or_exhausted_account_cannot_be_enabled_until_renewed(self):
         create_account(self.db, self.chap, "x" * 40, "blocked_enable", quota_bytes=100)
         with __import__("sqlite3").connect(self.db) as conn:
