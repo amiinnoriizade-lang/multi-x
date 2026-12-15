@@ -20,8 +20,8 @@ The repository now contains an initial FastAPI application (app.py) with:
 - The OpenVPN account engine now includes per-account username/password authentication (salted PBKDF2 verifiers), expiry, traffic quota, and a configurable 1-128 concurrent-session limit. OpenVPN connect/disconnect hooks reserve sessions, the status-v2 accounting worker samples traffic and disconnects disabled/expired/quota-exhausted users through the management socket, and the admin panel can download a shared client profile.
 - The privileged root engine is isolated behind a Unix socket; the web and bot services run as the unprivileged `multix` user.
 - Sales modules include customers, plans, orders, receipt storage, manual approval, ZarinPal request/verification, idempotent fulfillment claims, plan sale activation/pause controls, and a currency-separated collected-revenue summary. Manual receipt approval/rejection stores the reviewing admin, timestamp, and optional note in a durable review ledger; the pending receipt queue is reported separately. Receipt viewing is admin-only and confined to regular files inside the private receipt vault, with an explicit image media type. Rejection reasons are recorded from both the web panel and Telegram; Telegram rejection requires a configured manager ID. Verified payment timestamps are persisted, and the last 30 days of collections are grouped by UTC date, currency, and payment method. A gateway reconciliation report flags pending intents older than 15 minutes, paid gateway orders without a recorded event, and recorded events whose orders are not paid. An unverified browser failure redirect never marks an order failed; final state requires server-side provider verification. The admin panel exposes customer VPN status (online/offline, expiry, usage and active remote IPs) without returning password hashes. Telegram handlers include catalog, card/gateway selection, receipt submission, admin approval/rejection, order history, and `/myaccount` for a customer's own VPN status.
-- `install.sh` is an initial interactive Ubuntu 22.04/24.04 amd64 installer. It has syntax/CI coverage only; it has NOT been proven on a clean VPS.
-- After installation, run `sudo multi-x-l2tp-diagnose` to inspect IPsec/xl2tpd services, UDP listeners, PPP hooks, forwarding, and firewall rules. The report never prints passwords or the IPsec PSK.
+- `install.sh` is an initial interactive Ubuntu 22.04/24.04 amd64 installer. It configures L2TP/IPsec and OpenVPN (UDP/1194), creates a private OpenVPN CA/server certificate and TLS-crypt key, installs the client profile template, adds NAT/firewall rules, and refuses overlapping L2TP/OpenVPN subnets. It has syntax/CI coverage only; it has NOT been proven on a clean VPS.
+- After installation, run `sudo multi-x-l2tp-diagnose` to inspect IPsec/xl2tpd/OpenVPN services, UDP listeners, PPP hooks, forwarding, and firewall rules. The report never prints passwords, private keys, or the IPsec PSK.
 
 This remains an incomplete development build, not a finished or production-ready panel. Do not deploy it for customers until clean-VPS installation, browser workflows, real L2TP/IPsec and OpenVPN connectivity, concurrent-session limits, quota accuracy, payment callbacks, and security testing have passed.
 
@@ -29,14 +29,15 @@ This remains an incomplete development build, not a finished or production-ready
 
 1. **Core web panel:** login, dashboard, navigation, settings, audit log, and L2TP/sales screens are present; browser acceptance and some admin workflows remain.
 2. **L2TP/IPsec engine:** account lifecycle code exists; live strongSwan/xl2tpd/pppd validation, username edge cases, and quota/expiry enforcement need integration testing.
-3. **Live state and accounting:** PPP hooks and sysfs sampling exist; verify byte direction, reconnect handling, counter resets, and disconnect behavior on a real host.
-4. **Sales backend:** customers, plans, orders, receipts, and fulfillment code exist; advanced reports and full lifecycle testing remain.
-5. **Telegram bot:** initial catalog, orders, payment choices, receipt intake, and admin review exist; full bot acceptance and renewal/status flows remain.
-6. **Payments:** manual approval and ZarinPal verification foundations exist; race/idempotency and provider acceptance testing remain.
-7. **Clean-server installer and operations:** initial installer and services exist; backups, rollback, firewall variants, and repeatable clean-VPS tests remain.
-8. **WireGuard site-to-site tunnel:** an initial privileged-engine lifecycle and panel screen now exist; real two-server handshake, route policy, and clean-VPS validation remain.
+3. **OpenVPN engine:** per-user password authentication, configurable concurrent-session caps, expiry, traffic quota, connect/disconnect hooks, status sampling, and management-interface disconnects are implemented; validate the real OpenVPN daemon and multiple clients on a clean VPS.
+4. **Live state and accounting:** L2TP PPP hooks/sysfs sampling and OpenVPN status sampling exist; verify byte direction, reconnect handling, counter resets, quota enforcement, and disconnect behavior on real clients.
+5. **Sales backend:** customers, plans, orders, receipts, and fulfillment code exist; advanced reports and full lifecycle testing remain.
+6. **Telegram bot:** initial catalog, orders, payment choices, receipt intake, and admin review exist; full bot acceptance and renewal/status flows remain.
+7. **Payments:** manual approval and ZarinPal verification foundations exist; race/idempotency and provider acceptance testing remain.
+8. **Clean-server installer and operations:** initial installer and services exist; backups, rollback, firewall variants, and repeatable clean-VPS tests remain.
+9. **WireGuard site-to-site tunnel:** an initial privileged-engine lifecycle and panel screen now exist; real two-server handshake, route policy, and clean-VPS validation remain.
 
-Do not skip ahead to the tunnel while stages 1–7 are unfinished.
+Do not skip ahead to the tunnel while stages 1–8 are unfinished.
 
 ## Run the development foundation
 
