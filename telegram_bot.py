@@ -290,6 +290,7 @@ async def my_orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
             f'مبلغ: {row["amount_minor"]:,} {row["currency"]} · {methods.get(row["payment_method"], row["payment_method"])}',
             f'سرویس: {service}',
             f'ثبت سفارش: {created}',
+            (f'زمان پرداخت تأییدشده: {datetime.fromtimestamp(row["paid_at"]).strftime("%Y-%m-%d %H:%M")}' if row.get("paid_at") else "زمان پرداخت تأیید نشده است."),
             ("رسید ارسال شده و منتظر بررسی مدیر است." if row["status"] == "review" else "")
         ])
     await update.message.reply_text("\n".join(line for line in lines if line))
