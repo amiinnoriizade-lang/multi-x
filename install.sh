@@ -300,6 +300,7 @@ verb 3
 EOF
 chown root:multix "$OPENVPN_DIR/server.conf"
 chmod 0640 "$OPENVPN_DIR/server.conf"
+chown root:multix scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
 chmod 0750 scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
 {
   cat <<EOF
