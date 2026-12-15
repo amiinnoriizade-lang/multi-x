@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.responses import HTMLResponse, FileResponse
 from pydantic import BaseModel, Field
 import l2tp_engine
+import openvpn_engine
 import sales_engine
 import fulfillment
 import privileged_client
@@ -95,6 +96,7 @@ def init_db():
 def startup():
     init_db()
     l2tp_engine.init_schema(DB_PATH)
+    openvpn_engine.init_schema(DB_PATH)
     sales_engine.init_schema(DB_PATH)
 
 
