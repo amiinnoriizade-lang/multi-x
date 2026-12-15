@@ -11,7 +11,10 @@ check_l2tp_subnet_is_free(){
   python3 - <<'PY'
 import ipaddress
 import subprocess
-target = ipaddress.ip_network("192.168.42.0/24")
+targets = [
+    ("L2TP", ipaddress.ip_network("192.168.42.0/24")),
+    ("OpenVPN", ipaddress.ip_network("10.8.0.0/24")),
+]
 checks = [
     ("route", ["ip", "-4", "route", "show", "table", "all"]),
     ("address", ["ip", "-o", "-4", "addr", "show"]),
@@ -19,20 +22,16 @@ checks = [
 for kind, command in checks:
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode:
-        raise SystemExit(f"Cannot inspect IPv4 {kind}s; refusing to risk an L2TP subnet conflict.")
+        raise SystemExit(f"Cannot inspect IPv4 {kind}s; refusing to risk a VPN subnet conflict.")
     for line in result.stdout.splitlines():
         fields = line.split()
         if kind == "address":
-            # ip -o addr output starts with an interface index/name; only
-            # inspect the value immediately following the "inet" token.
             candidates = [
                 fields[index + 1]
                 for index, field in enumerate(fields[:-1])
                 if field == "inet"
             ]
         else:
-            # Route output may begin with keywords such as "local" or
-            # "blackhole" before the actual destination prefix.
             candidates = fields
         for field in candidates:
             if kind == "route" and field in {"local", "broadcast", "unicast", "blackhole", "throw", "unreachable", "prohibit", "default", "via", "dev", "proto", "scope", "src", "metric", "table", "onlink"}:
@@ -41,12 +40,16 @@ for kind, command in checks:
                 network = ipaddress.ip_network(field, strict=False)
             except ValueError:
                 continue
-            if network.version == 4 and network.overlaps(target):
-                raise SystemExit(
-                    f"L2TP subnet {target} overlaps existing IPv4 {kind} {network}; "
-                    "use a VPS whose existing network does not overlap this pool."
-                )
-print(f"L2TP subnet {target} does not overlap existing IPv4 routes or interface addresses.")
+            if network.version != 4:
+                continue
+            for name, target in targets:
+                if network.overlaps(target):
+                    raise SystemExit(
+                        f"{name} subnet {target} overlaps existing IPv4 {kind} {network}; "
+                        "use a VPS whose existing network does not overlap this pool."
+                    )
+for name, target in targets:
+    print(f"{name} subnet {target} does not overlap existing IPv4 routes or interface addresses.")
 PY
 }
 check_firewall_is_clean(){
@@ -78,7 +81,7 @@ for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/
 done
 check_l2tp_subnet_is_free
 check_firewall_is_clean
-for port in 500 4500 1701; do
+for port in 500 4500 1701 1194; do
   ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
 done
 
@@ -116,7 +119,7 @@ echo
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter libstrongswan-standard-plugins xl2tpd ppp wireguard-tools nftables iptables iptables-persistent
+apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter libstrongswan-standard-plugins xl2tpd ppp openvpn wireguard-tools nftables iptables iptables-persistent
 
 WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 [[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
