@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+set -u
+
+failures=0
+warnings=0
+pass(){ printf '[PASS] %s\n' "$*"; }
+fail(){ printf '[FAIL] %s\n' "$*"; failures=$((failures+1)); }
+warn(){ printf '[WARN] %s\n' "$*"; warnings=$((warnings+1)); }
+service(){ systemctl is-active --quiet "$1" && pass "service $1 is active" || fail "service $1 is not active"; }
+file(){ [[ -s "$1" ]] && pass "file $1 exists" || fail "file $1 is missing or empty"; }
+port(){ ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$1$" && pass "UDP/$1 is listening" || fail "UDP/$1 is not listening"; }
+
+echo "MULTI-X L2TP/IPsec diagnostic (does not reveal credentials)"
+for svc in strongswan-starter xl2tpd multi-x-engine multi-x-accounting; do service "$svc"; done
+for path in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf \
+            /etc/ppp/options.xl2tpd /etc/ppp/chap-secrets \
+            /etc/ppp/ip-up.d/99-multix /etc/ppp/ip-down.d/99-multix; do file "$path"; done
+
+if [[ -x /etc/ppp/ip-up.d/99-multix && -x /etc/ppp/ip-down.d/99-multix ]]; then
+  pass "PPP up/down hooks are executable"
+else
+  fail "PPP up/down hooks are not executable"
+fi
+
+if [[ -r /etc/ipsec.secrets ]] && [[ "$(stat -c '%a' /etc/ipsec.secrets 2>/dev/null)" == "600" ]]; then
+  pass "IPsec secrets permissions are 0600"
+else
+  fail "IPsec secrets permissions must be 0600"
+fi
+if [[ -r /etc/ppp/chap-secrets ]] && [[ "$(stat -c '%a' /etc/ppp/chap-secrets 2>/dev/null)" == "600" ]]; then
+  pass "CHAP secrets permissions are 0600"
+else
+  fail "CHAP secrets permissions must be 0600"
+fi
+
+if [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 0)" == "1" ]]; then
+  pass "IPv4 forwarding is enabled"
+else
+  fail "IPv4 forwarding is disabled"
+fi
+for p in 500 4500 1701; do port "$p"; done
+
+WAN_IF=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
+  iptables -C INPUT -p udp --dport 500 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "IPsec UDP/500 firewall rule exists" || fail "IPsec UDP/500 firewall rule is missing"
+  iptables -C INPUT -p udp --dport 4500 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "IPsec UDP/4500 firewall rule exists" || fail "IPsec UDP/4500 firewall rule is missing"
+  iptables -C INPUT -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "IPsec-protected L2TP firewall rule exists" || fail "IPsec-protected L2TP firewall rule is missing"
+  iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "PPP outbound forwarding rule exists" || fail "PPP outbound forwarding rule is missing"
+  iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "L2TP NAT rule exists" || fail "L2TP NAT rule is missing"
+else
+  fail "Could not detect WAN interface or iptables"
+fi
+
+if [[ -d /run/l2tp-online ]]; then
+  pass "runtime online-marker directory exists"
+else
+  fail "runtime online-marker directory is missing"
+fi
+
+if command -v ipsec >/dev/null 2>&1 && ipsec statusall >/dev/null 2>&1; then
+  pass "strongSwan status command is responding"
+else
+  warn "strongSwan status command did not return successfully"
+fi
+
+PPP_COUNT=$(ip -o link show 2>/dev/null | grep -Ec 'ppp[0-9]+:' || true)
+if [[ "$PPP_COUNT" -gt 0 ]]; then
+  pass "$PPP_COUNT PPP interface(s) currently exist"
+else
+  warn "No active PPP interface; connect a real L2TP client to verify the tunnel"
+fi
+
+if [[ -s /var/lib/multi-x/multix.sqlite3 ]]; then
+  python3 - <<'PY'
+import sqlite3
+p = "/var/lib/multi-x/multix.sqlite3"
+try:
+    c = sqlite3.connect(p)
+    accounts = c.execute("SELECT COUNT(*) FROM vpn_accounts").fetchone()[0]
+    active = c.execute("SELECT COUNT(*) FROM vpn_sessions WHERE ended_at IS NULL").fetchone()[0]
+    print(f"[INFO] Accounts in database: {accounts}; active accounting sessions: {active}")
+except Exception as exc:
+    print(f"[WARN] Could not inspect MULTI-X database: {exc}")
+PY
+else
+  warn "MULTI-X database has not been created yet"
+fi
+
+echo "Diagnostic summary: $failures failure(s), $warnings warning(s)"
+[[ "$failures" -eq 0 ]]
