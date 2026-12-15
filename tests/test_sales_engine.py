@@ -123,5 +123,52 @@ class SalesEngineTests(unittest.TestCase):
             mark_gateway_paid(self.db, second["id"], "provider", "event-2", True)
 
 
+    def test_customer_can_only_create_renewal_for_owned_existing_account(self):
+        l2tp_engine.init_schema(self.db)
+        original = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        mark_gateway_paid(self.db, original["id"], "test", "renew-owner-event", True)
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("""INSERT INTO vpn_accounts(username,password_hash,enabled,expires_at,quota_bytes,used_bytes,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                ("owned-vpn", "hash", 1, 2_000_000_000, 10_000_000, 5_000_000, 1, 1))
+            conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                (original["id"], "owned-vpn", 1))
+        renewal = create_order(self.db, self.customer["id"], self.plan["id"],
+                               "card_transfer", renew_username="owned-vpn")
+        self.assertEqual(renewal["renew_username"], "owned-vpn")
+        other = upsert_customer(self.db, "991133", "other", "Other")
+        with self.assertRaises(SalesError):
+            create_order(self.db, other["id"], self.plan["id"],
+                         "card_transfer", renew_username="owned-vpn")
+
+    def test_renewal_fulfillment_keeps_original_account_link_and_persists_expiry(self):
+        l2tp_engine.init_schema(self.db)
+        original = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        mark_gateway_paid(self.db, original["id"], "test", "renew-expiry-event", True)
+        old_expiry = int(__import__("time").time()) + 500
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("""INSERT INTO vpn_accounts(username,password_hash,enabled,expires_at,quota_bytes,used_bytes,created_at,updated_at)
+                VALUES(?,?,?,?,?,?,?,?)""",
+                ("renew-me", "hash", 1, old_expiry, 10_000_000, 5_000_000, 1, 1))
+            conn.execute("INSERT INTO order_fulfillments(order_id,vpn_username,fulfilled_at) VALUES(?,?,?)",
+                (original["id"], "renew-me", 1))
+        renewal = create_order(self.db, self.customer["id"], self.plan["id"],
+                               "gateway", renew_username="renew-me")
+        mark_gateway_paid(self.db, renewal["id"], "test", "renew-paid-event", True)
+        claim = claim_fulfillment(self.db, renewal["id"])
+        expected_expiry = claim["fulfillment_expires_at"]
+        self.assertGreaterEqual(expected_expiry, old_expiry + self.plan["duration_days"] * 86400)
+        release_fulfillment(self.db, renewal["id"])
+        retry = claim_fulfillment(self.db, renewal["id"])
+        self.assertEqual(retry["fulfillment_expires_at"], expected_expiry)
+        done = mark_fulfilled(self.db, renewal["id"], "renew-me")
+        self.assertEqual(done["status"], "fulfilled")
+        self.assertEqual(sales_engine.get_order(self.db, renewal["id"])["vpn_username"], "renew-me")
+        with sales_engine.connect(self.db) as conn:
+            links = conn.execute("SELECT COUNT(*) FROM order_fulfillments WHERE vpn_username=?",
+                                 ("renew-me",)).fetchone()[0]
+        self.assertEqual(links, 1)
+        self.assertEqual(len(sales_engine.customer_accounts(self.db, self.customer["id"])), 1)
+
 if __name__ == "__main__":
     unittest.main()
