@@ -16,6 +16,7 @@ class AccountingHookTests(unittest.TestCase):
              patch.object(accounting.l2tp_engine, "init_schema") as init_schema, \
              patch.object(accounting.l2tp_engine, "session_up") as session_up, \
              patch.object(accounting.l2tp_engine, "session_down") as session_down, \
+             patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=2345), \
              patch.dict(os.environ, env, clear=True), \
              patch.object(sys, "argv", ["accounting.py", action]):
             accounting.main()
@@ -26,14 +27,14 @@ class AccountingHookTests(unittest.TestCase):
             "PEERNAME": "client one", "PPP_IFACE": "ppp4", "PPP_REMOTE": "192.0.2.4"
         })
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
-                                   "client one", "ppp4", "192.0.2.4", pppd_pid=None)
+                                   "client one", "ppp4", "192.0.2.4", pppd_pid=2345)
 
     def test_up_hook_falls_back_to_native_pppd_variables(self):
         _, up, _ = self.run_action("up", {
             "PEERNAME": "client-two", "IFNAME": "ppp5", "IPREMOTE": "192.0.2.5"
         })
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
-                                   "client-two", "ppp5", "192.0.2.5", pppd_pid=None)
+                                   "client-two", "ppp5", "192.0.2.5", pppd_pid=2345)
 
     def test_up_hook_uses_verified_pid_file_not_wrapper_ppid(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4321) as pid_lookup, \
@@ -43,7 +44,7 @@ class AccountingHookTests(unittest.TestCase):
                                      "MULTIX_PPPD_PID": "9999"}, clear=True), \
              patch.object(sys, "argv", ["accounting.py", "up"]):
             accounting.main()
-        pid_lookup.assert_called_once_with("ppp44")
+        pid_lookup.assert_called_once_with("ppp44", accounting.PPP_PID_DIR, accounting.PROC_DIR)
         up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp44", "",
                                    pppd_pid=4321)
 
@@ -55,12 +56,13 @@ class AccountingHookTests(unittest.TestCase):
                                      "MULTIX_PPPD_PID": "9999"}, clear=True), \
              patch.object(sys, "argv", ["accounting.py", "down"]):
             accounting.main()
-        pid_lookup.assert_called_once_with("ppp45")
+        pid_lookup.assert_called_once_with("ppp45", accounting.PPP_PID_DIR, accounting.PROC_DIR)
         down.assert_called_once_with(accounting.DB, accounting.ONLINE, "ppp45",
                                      username="client", pppd_pid=4322)
 
     def test_up_hook_terminates_pppd_when_schema_initialization_fails(self):
-        with patch.object(accounting.l2tp_engine, "init_schema",
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4321), \
+             patch.object(accounting.l2tp_engine, "init_schema", \
                           side_effect=RuntimeError("database unavailable")), \
              patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate, \
              patch.dict(os.environ, {"PEERNAME": "broken_db_user", "IFNAME": "ppp11"}, clear=True), \
@@ -68,6 +70,23 @@ class AccountingHookTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "database unavailable"):
                 accounting.main()
         terminate.assert_called_once_with("ppp11")
+
+    def test_up_hook_fails_closed_without_verified_pppd_pid(self):
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=None), \
+             patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate, \
+             patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp12"}, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", "up"]):
+            with self.assertRaisesRegex(SystemExit, "cannot verify"):
+                accounting.main()
+        terminate.assert_called_once_with("ppp12", accounting.PPP_PID_DIR, accounting.PROC_DIR)
+
+    def test_down_hook_defers_cleanup_without_verified_pppd_pid(self):
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=None), \
+             patch.object(accounting.l2tp_engine, "session_down") as down, \
+             patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp13"}, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", "down"]):
+            accounting.main()
+        down.assert_not_called()
 
     def test_up_hook_rejects_missing_authenticated_peer(self):
         with patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate:
@@ -77,12 +96,12 @@ class AccountingHookTests(unittest.TestCase):
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
-        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7", username=None, pppd_pid=None)
+        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7", username=None, pppd_pid=2345)
 
     def test_down_hook_passes_authenticated_peer_identity(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp8", "PEERNAME": "client eight"})
         down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3',
-                                     accounting.ONLINE, "ppp8", username="client eight", pppd_pid=None)
+                                     accounting.ONLINE, "ppp8", username="client eight", pppd_pid=2345)
 
     def test_installed_ppp_hook_wrappers_run_full_accounting_lifecycle(self):
         root = Path(__file__).resolve().parents[1]
@@ -96,7 +115,17 @@ class AccountingHookTests(unittest.TestCase):
             accounting.l2tp_engine.create_account(db, chap, "s" * 48, "hook_lifecycle_user")
 
             env = os.environ.copy()
+            pid_dir = Path(tmp) / "pids"
+            proc_dir = Path(tmp) / "proc"
+            pid_dir.mkdir()
+            (proc_dir / "777").mkdir(parents=True)
+            (pid_dir / "ppp77.pid").write_text("777\n")
+            (proc_dir / "777" / "cmdline").write_bytes(
+                b"/usr/sbin/pppd\x00file\x00/etc/ppp/options.xl2tpd\x00"
+            )
             env.update({
+                "MULTIX_PPP_PID_DIR": str(pid_dir),
+                "MULTIX_PROC_DIR": str(proc_dir),
                 "MULTIX_HOME": str(root),
                 "MULTIX_DB": db,
                 "MULTIX_CHAP_SECRETS": chap,
