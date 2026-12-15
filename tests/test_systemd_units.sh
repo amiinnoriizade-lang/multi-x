@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -euxo pipefail
 
 engine=systemd/multi-x-engine.service
 accounting=systemd/multi-x-accounting.service
