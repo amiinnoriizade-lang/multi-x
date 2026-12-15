@@ -402,7 +402,9 @@ def mark_gateway_failed(db_path, order_id):
 
 def sales_summary(db_path):
     """Return verified revenue totals and daily UTC collections without mixing currencies."""
-    cutoff = int(time.time()) - 30 * 86400
+    now = int(time.time())
+    cutoff = now - 30 * 86400
+    reconciliation_cutoff = now - 15 * 60
     with connect(db_path) as c:
         status_rows = c.execute(
             "SELECT status,COUNT(*) AS orders_count FROM orders GROUP BY status"
@@ -425,6 +427,41 @@ def sales_summary(db_path):
               AND COALESCE(paid_at,updated_at)>=?
             GROUP BY day_utc,currency,payment_method
             ORDER BY day_utc DESC,currency,payment_method""", (cutoff,)).fetchall()
+        reconciliation_rows = c.execute("""SELECT o.id AS order_id,o.status,o.amount_minor,o.currency,
+            o.created_at,o.updated_at,o.paid_at,
+            CASE
+              WHEN o.status='pending' AND o.gateway_authority IS NOT NULL AND o.updated_at<=?
+                THEN 'stale_pending'
+              WHEN o.status IN ('paid','fulfilling','fulfilled') AND NOT EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id)
+                THEN 'paid_without_event'
+              WHEN o.status NOT IN ('paid','fulfilling','fulfilled') AND EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id)
+                THEN 'event_without_paid'
+            END AS issue
+            FROM orders o
+            WHERE o.payment_method='gateway' AND (
+              (o.status='pending' AND o.gateway_authority IS NOT NULL AND o.updated_at<=?)
+              OR (o.status IN ('paid','fulfilling','fulfilled') AND NOT EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id))
+              OR (o.status NOT IN ('paid','fulfilling','fulfilled') AND EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id))
+            )
+            ORDER BY o.updated_at ASC LIMIT 100""",
+            (reconciliation_cutoff, reconciliation_cutoff)).fetchall()
+        reconciliation_counts = c.execute("""SELECT issue,COUNT(*) AS issue_count FROM (
+            SELECT CASE
+              WHEN o.status='pending' AND o.gateway_authority IS NOT NULL AND o.updated_at<=?
+                THEN 'stale_pending'
+              WHEN o.status IN ('paid','fulfilling','fulfilled') AND NOT EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id)
+                THEN 'paid_without_event'
+              WHEN o.status NOT IN ('paid','fulfilling','fulfilled') AND EXISTS(
+                SELECT 1 FROM payment_events e WHERE e.order_id=o.id)
+                THEN 'event_without_paid'
+            END AS issue
+            FROM orders o WHERE o.payment_method='gateway'
+        ) WHERE issue IS NOT NULL GROUP BY issue""", (reconciliation_cutoff,)).fetchall()
     return {
         "orders_by_status": {r["status"]: int(r["orders_count"]) for r in status_rows},
         "collected_revenue": [dict(r) for r in revenue_rows],
@@ -433,6 +470,11 @@ def sales_summary(db_path):
         "manual_review_queue": int(review_queue),
         "payment_review_decisions": {r["decision"]: int(r["decisions_count"]) for r in review_rows},
         "daily_collected_revenue_utc": [dict(r) for r in daily_rows],
+        "gateway_reconciliation": {
+            "counts": {r["issue"]: int(r["issue_count"]) for r in reconciliation_counts},
+            "items": [dict(r) for r in reconciliation_rows],
+            "stale_after_minutes": 15,
+        },
     }
 
 
