@@ -394,8 +394,8 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
     for username in disconnect:
         if disconnect_user(management_socket, username):
             disconnected.append(username)
-    return {"counter_updates": updates, "disabled_accounts": disabled,
-            "disconnected_accounts": disconnected}
+    return {"status_available": status_available, "counter_updates": updates,
+            "disabled_accounts": disabled, "disconnected_accounts": disconnected}
 
 def main():
     import os
