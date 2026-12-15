@@ -101,6 +101,30 @@ class SalesEngineTests(unittest.TestCase):
             mark_gateway_paid(self.db, order["id"], "provider", "different-event", True)
 
 
+    def test_gateway_reconciliation_reports_stale_and_inconsistent_orders(self):
+        stale = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        sales_engine.save_gateway_authority(self.db, stale["id"], "authority-stale")
+        paid_without_event = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        event_without_paid = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
+        now = int(time.time())
+        with sales_engine.connect(self.db) as conn:
+            conn.execute("UPDATE orders SET updated_at=? WHERE id=?", (now - 3600, stale["id"]))
+            conn.execute("UPDATE orders SET status='paid',paid_at=?,updated_at=? WHERE id=?",
+                         (now, now, paid_without_event["id"]))
+            conn.execute("UPDATE orders SET status='failed',updated_at=? WHERE id=?",
+                         (now, event_without_paid["id"]))
+            conn.execute("""INSERT INTO payment_events(provider,event_id,order_id,received_at)
+                VALUES('zarinpal','event-orphan',?,?)""", (event_without_paid["id"], now))
+        report = sales_engine.sales_summary(self.db)["gateway_reconciliation"]
+        self.assertEqual(report["stale_after_minutes"], 15)
+        self.assertEqual(report["counts"]["stale_pending"], 1)
+        self.assertEqual(report["counts"]["paid_without_event"], 1)
+        self.assertEqual(report["counts"]["event_without_paid"], 1)
+        issues = {row["order_id"]: row["issue"] for row in report["items"]}
+        self.assertEqual(issues[stale["id"]], "stale_pending")
+        self.assertEqual(issues[paid_without_event["id"]], "paid_without_event")
+        self.assertEqual(issues[event_without_paid["id"]], "event_without_paid")
+
     def test_gateway_authority_cannot_be_replaced_after_assignment(self):
         order = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
         first = sales_engine.save_gateway_authority(self.db, order["id"], "authority-one")
