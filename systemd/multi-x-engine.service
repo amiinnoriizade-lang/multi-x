@@ -1,6 +1,6 @@
 [Unit]
 Description=MULTI-X privileged VPN operations engine
-After=network.target
+After=network.target systemd-modules-load.service
 Before=multi-x-web.service multi-x-bot.service
 
 [Service]
