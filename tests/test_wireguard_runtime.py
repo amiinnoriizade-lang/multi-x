@@ -50,7 +50,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
                 if args == ["wg", "pubkey"]:
                     return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\n", stderr="")
                 if args[:2] == ["wg-quick", "up"]:
-                    return Mock(returncode=1, stdout="", stderr="activation failed")
+                    raise runtime.WireGuardRuntimeError("activation failed")
                 return Mock(returncode=0, stdout="", stderr="")
             with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
                 with self.assertRaises(runtime.WireGuardRuntimeError):
