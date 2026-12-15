@@ -273,7 +273,7 @@ def set_enabled(db_path, chap_path, secret, username, enabled,
 
 
 def renew_account(db_path, username, expires_at=None, add_days=None,
-                  quota_bytes=None, reset_usage=False):
+                  quota_bytes=None, reset_usage=False, sysfs_dir="/sys/class/net"):
     if (expires_at is None) == (add_days is None):
         raise L2TPError("Provide either expires_at or add_days")
     if add_days is not None and (add_days < 1 or add_days > 3650):
@@ -296,6 +296,18 @@ def renew_account(db_path, username, expires_at=None, add_days=None,
         c.execute("""UPDATE vpn_accounts SET expires_at=?,quota_bytes=?,used_bytes=?,updated_at=?
                      WHERE username=?""",
                   (expires_at, next_quota, next_used, int(time.time()), username))
+        if reset_usage:
+            # Start the renewed quota window at the current live counters so
+            # bytes sent before renewal but not yet sampled are not charged to it.
+            sessions = c.execute(
+                "SELECT id,iface FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                (username,)
+            ).fetchall()
+            for session in sessions:
+                counters = _iface_counters(session["iface"], sysfs_dir)
+                if counters is not None:
+                    c.execute("UPDATE vpn_sessions SET last_rx_bytes=?,last_tx_bytes=? WHERE id=?",
+                              (counters[0], counters[1], session["id"]))
     return {"username": username, "expires_at": expires_at,
             "quota_bytes": next_quota, "used_bytes": next_used}
 
