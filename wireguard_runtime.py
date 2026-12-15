@@ -1,0 +1,113 @@
+"""Root-only WireGuard interface lifecycle.
+
+This module never invokes a shell. Private keys and configs stay on the local
+host with restrictive permissions. Firewall policy is intentionally external.
+"""
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import wireguard_engine as config_engine
+
+
+class WireGuardRuntimeError(RuntimeError):
+    pass
+
+
+def _run(args, *, input_text=None, check=True):
+    try:
+        result = subprocess.run(
+            args, input=input_text, text=True, capture_output=True,
+            timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WireGuardRuntimeError(f"Could not execute {args[0]}: {exc}") from None
+    if check and result.returncode:
+        message = (result.stderr or result.stdout or "command failed").strip()
+        raise WireGuardRuntimeError(message[:300])
+    return result
+
+
+def _require_tools():
+    missing = [name for name in ("wg", "wg-quick", "ip") if not shutil.which(name)]
+    if missing:
+        raise WireGuardRuntimeError("Missing WireGuard tools: " + ", ".join(missing))
+
+
+def _interface_exists(name):
+    result = _run(["ip", "link", "show", "dev", name], check=False)
+    return result.returncode == 0
+
+
+def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
+    config = config_engine.validate_tunnel(data)
+    _require_tools()
+    directory = Path(config_dir)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    path = directory / f"{config['interface']}.conf"
+    if path.exists() or _interface_exists(config["interface"]):
+        raise WireGuardRuntimeError("Tunnel interface or configuration already exists")
+    private_key = _run(["wg", "genkey"]).stdout.strip()
+    public_key = _run(["wg", "pubkey"], input_text=private_key + "\n").stdout.strip()
+    rendered = config_engine.render_config(config, private_key)
+    fd, temporary = tempfile.mkstemp(prefix=".multix-wg-", dir=str(directory), text=True)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(rendered)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        os.chmod(path, 0o600)
+        try:
+            _run(["wg-quick", "up", str(path)])
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+    return {
+        "interface": config["interface"],
+        "public_key": public_key,
+        "config_path": str(path),
+        "status": "up",
+        "listen_port": config["listen_port"],
+    }
+
+
+def tunnel_status(interface):
+    name = config_engine.validate_interface_name(interface)
+    _require_tools()
+    if not _interface_exists(name):
+        return {"interface": name, "status": "down", "peers": []}
+    result = _run(["wg", "show", name, "dump"])
+    rows = result.stdout.strip().splitlines()
+    peers = []
+    for row in rows[1:]:
+        fields = row.split("\t")
+        if len(fields) >= 8:
+            peers.append({
+                "public_key": fields[0],
+                "endpoint": fields[2] or None,
+                "allowed_ips": fields[3].split(",") if fields[3] else [],
+                "latest_handshake": int(fields[4] or 0),
+                "rx_bytes": int(fields[5] or 0),
+                "tx_bytes": int(fields[6] or 0),
+            })
+    return {"interface": name, "status": "up", "peers": peers}
+
+
+def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
+    name = config_engine.validate_interface_name(interface)
+    _require_tools()
+    path = Path(config_dir) / f"{name}.conf"
+    if _interface_exists(name):
+        _run(["wg-quick", "down", str(path)])
+    path.unlink(missing_ok=True)
+    return {"interface": name, "status": "deleted"}
