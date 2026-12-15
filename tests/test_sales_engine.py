@@ -171,6 +171,7 @@ class SalesEngineTests(unittest.TestCase):
         self.assertEqual(len(sales_engine.customer_accounts(self.db, self.customer["id"])), 1)
 
     def test_customer_order_history_includes_renewals_but_not_other_customers(self):
+        l2tp_engine.init_schema(self.db)
         original = create_order(self.db, self.customer["id"], self.plan["id"], "gateway")
         mark_gateway_paid(self.db, original["id"], "test", "history-original", True)
         with sales_engine.connect(self.db) as conn:
