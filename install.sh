@@ -182,6 +182,7 @@ fi
 chmod 600 /etc/ppp/chap-secrets
 install -m 0750 scripts/multix-ppp-up /etc/ppp/ip-up.d/99-multix
 install -m 0750 scripts/multix-ppp-down /etc/ppp/ip-down.d/99-multix
+install -m 0755 scripts/multix-l2tp-diagnose /usr/local/sbin/multi-x-l2tp-diagnose
 
 cat > /etc/sysctl.d/90-multi-x.conf <<'EOF'
 net.ipv4.ip_forward=1
@@ -245,5 +246,6 @@ echo "Online gateway:  $([[ -n "$ZARINPAL_MERCHANT_ID" ]] && echo "ZarinPal conf
 echo "L2TP subnet:     192.168.42.0/24"
 echo "Egress interface: $WAN_IF"
 echo "Log file:        $LOG"
+echo "L2TP diagnostics: sudo multi-x-l2tp-diagnose"
 echo "Save the admin password and the IPsec PSK you entered securely. The PSK is never printed or written to the install log."
 echo "==========================================================="
