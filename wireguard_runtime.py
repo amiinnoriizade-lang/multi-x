@@ -63,11 +63,11 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
         os.replace(temporary, path)
         os.chmod(path, 0o600)
         try:
-            _run(["systemctl", "enable", "--now", "multi-x-wireguard@" + config["interface"] + ".service"])
+            _run(["systemctl", "start", "multi-x-wireguard@" + config["interface"] + ".service"])
         except Exception:
             # systemd may have started the link before reporting a later failure.
             try:
-                _run(["systemctl", "disable", "--now", "multi-x-wireguard@" + config["interface"] + ".service"], check=False)
+                _run(["systemctl", "stop", "multi-x-wireguard@" + config["interface"] + ".service"], check=False)
             except Exception:
                 pass
             path.unlink(missing_ok=True)
@@ -112,7 +112,7 @@ def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
     name = config_engine.validate_interface_name(interface)
     _require_tools()
     path = Path(config_dir) / f"{name}.conf"
-    _run(["systemctl", "disable", "--now", "multi-x-wireguard@" + name + ".service"], check=False)
+    _run(["systemctl", "stop", "multi-x-wireguard@" + name + ".service"], check=False)
     if _interface_exists(name):
         _run(["wg-quick", "down", str(path)])
     path.unlink(missing_ok=True)
