@@ -214,7 +214,7 @@ def render_nft_policy(data):
     interface = config["interface"]
     wan = config["wan_interface"]
     source = config["source_subnet"]
-    return "\\n".join([
+    return "\n".join([
         f"add table inet {interface}",
         f"add chain inet {interface} forward {{ type filter hook forward priority filter; policy accept; }}",
         f'add rule inet {interface} forward iifname "{interface}" oifname "{wan}" ip saddr {source} accept',
