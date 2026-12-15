@@ -13,9 +13,9 @@ class WireGuardRuntimeTests(unittest.TestCase):
             def fake_run(args, **kwargs):
                 calls.append(args)
                 if args == ["wg", "genkey"]:
-                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\\n", stderr="")
+                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\n", stderr="")
                 if args == ["wg", "pubkey"]:
-                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\\n", stderr="")
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\n", stderr="")
                 raise AssertionError(args)
             with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
                 first = runtime.prepare_tunnel_key("mx123", directory)
@@ -29,7 +29,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
     def test_create_consumes_prepared_key_without_regenerating_it(self):
         with tempfile.TemporaryDirectory() as directory:
             pending = Path(directory) / ".mx123.pending.key"
-            pending.write_text("a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\\n")
+            pending.write_text("a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\n")
             pending.chmod(0o600)
             data = {
                 "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
@@ -45,7 +45,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
                     raise AssertionError("prepared key should be reused")
                 if args == ["wg", "pubkey"]:
                     self.assertIn("a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=", kwargs["input_text"])
-                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\\n", stderr="")
+                    return Mock(returncode=0, stdout="cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=\n", stderr="")
                 return Mock(returncode=0, stdout="", stderr="")
             with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
                 runtime.create_tunnel(data, directory)
