@@ -1,0 +1,48 @@
+import os
+import sys
+import unittest
+from unittest.mock import patch
+
+import accounting
+
+
+class AccountingHookTests(unittest.TestCase):
+    def run_action(self, action, env):
+        with patch.object(accounting, "DB", "/tmp/multix-accounting-hook-test.sqlite3"), \
+             patch.object(accounting.l2tp_engine, "init_schema") as init_schema, \
+             patch.object(accounting.l2tp_engine, "session_up") as session_up, \
+             patch.object(accounting.l2tp_engine, "session_down") as session_down, \
+             patch.dict(os.environ, env, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", action]):
+            accounting.main()
+        return init_schema, session_up, session_down
+
+    def test_up_hook_accepts_debian_ppp_variables(self):
+        _, up, _ = self.run_action("up", {
+            "PEERNAME": "client one", "PPP_IFACE": "ppp4", "PPP_REMOTE": "192.0.2.4"
+        })
+        up.assert_called_once_with(accounting.DB, accounting.ONLINE,
+                                   "client one", "ppp4", "192.0.2.4")
+
+    def test_up_hook_falls_back_to_native_pppd_variables(self):
+        _, up, _ = self.run_action("up", {
+            "PEERNAME": "client-two", "IFNAME": "ppp5", "IPREMOTE": "192.0.2.5"
+        })
+        up.assert_called_once_with(accounting.DB, accounting.ONLINE,
+                                   "client-two", "ppp5", "192.0.2.5")
+
+    def test_up_hook_rejects_missing_authenticated_peer(self):
+        with self.assertRaisesRegex(SystemExit, "authenticated peer name"):
+            self.run_action("up", {"PPP_IFACE": "ppp6", "PPP_REMOTE": "192.0.2.6"})
+
+    def test_down_hook_falls_back_to_native_interface_variable(self):
+        _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
+        down.assert_called_once_with(accounting.DB, accounting.ONLINE, "ppp7")
+
+    def test_down_hook_rejects_missing_interface(self):
+        with self.assertRaisesRegex(SystemExit, "missing interface name"):
+            self.run_action("down", {})
+
+
+if __name__ == "__main__":
+    unittest.main()
