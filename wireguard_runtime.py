@@ -1,7 +1,8 @@
 """Root-only WireGuard interface lifecycle.
 
 This module never invokes a shell. Private keys and configs stay on the local
-host with restrictive permissions. Firewall policy is intentionally external.
+host with restrictive permissions. Exit-gateway mode installs an isolated,
+source-subnet-scoped nftables policy from a validated generated file.
 """
 import os
 import shutil
@@ -142,8 +143,12 @@ def delete_tunnel(interface, config_dir="/etc/multi-x/wireguard"):
     if _interface_exists(name):
         _run(["wg-quick", "down", str(path)])
     if nft_path.exists():
-        _run(["nft", "delete", "table", "inet", name], check=False)
-        _run(["nft", "delete", "table", "ip", name + "_nat"], check=False)
+        for family, table in (("inet", name), ("ip", name + "_nat")):
+            try:
+                _run(["nft", "delete", "table", family, table], check=False)
+            except WireGuardRuntimeError:
+                # The nft binary may have been removed after tunnel creation.
+                pass
     path.unlink(missing_ok=True)
     nft_path.unlink(missing_ok=True)
     return {"interface": name, "status": "deleted"}
