@@ -1,66 +1,32 @@
-# WireGuard site-to-site traffic tunnel
+# WireGuard site-to-site tunnel
 
-## Status
+MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the root-only privileged engine and exposed to authenticated administrators.
 
-Design specification only. No tunnel daemon, API endpoint, UI, installer, or live routing operation has been implemented or tested yet.
+## Current behavior
 
-## User-visible model
+- Creates an interface with an mx-prefixed name (for example mx51820).
+- Generates the local private key with wg genkey; the private key is written only to /etc/multi-x/wireguard/<interface>.conf, mode 0600.
+- Returns the local public key once so it can be entered on the remote server.
+- Accepts the remote public key, endpoint, tunnel addresses and explicit remote LAN routes.
+- Starts the interface using argument-list subprocess calls (no shell).
+- Reports interface state, peer handshake timestamp and byte counters.
+- Deletes the interface and its local configuration on administrator request.
 
-MULTI-X manages a tunnel between exactly two hosts in the first release:
+## Create a site-to-site link
 
-- **Exit/server A**: the server receiving selected VPN-client traffic.
-- **Egress/server B**: the server that forwards that traffic to the internet or a configured destination network.
+1. Install MULTI-X on both dedicated Ubuntu 22.04/24.04 amd64 servers.
+2. On each server, decide a unique tunnel subnet and the LAN subnet behind it. Example: tunnel 10.77.0.0/30, server A 10.77.0.1/30, server B 10.77.0.2/30; LAN A 192.168.10.0/24, LAN B 192.168.50.0/24.
+3. On server A, open تانل بین‌سروری in the panel. Set endpoint to the public address and UDP listen port of server B, paste B's public key, set local address 10.77.0.1/30, peer address 10.77.0.2/30, and AllowedIPs to 192.168.50.0/24. Create the tunnel and copy the displayed A public key.
+4. On server B, create the reciprocal tunnel: endpoint A, public key A, local address 10.77.0.2/30, peer address 10.77.0.1/30, AllowedIPs 192.168.10.0/24.
+5. Permit the chosen UDP listen port on both provider firewalls and any host firewall. The installer intentionally does not rewrite firewall policies for WireGuard.
+6. Ensure IP forwarding and explicit forwarding policy allow only the desired LAN-to-LAN traffic. Do not add broad any-to-any forwarding rules.
+7. Check the tunnel status in both panels. A nonzero latest handshake and increasing transfer counters indicate peer communication; they do not alone prove end-to-end LAN routing.
 
-The administrator chooses the client subnet(s) or specific destination routes to send through the tunnel. All other traffic remains on its existing route unless the administrator explicitly selects a full-tunnel mode in a later, separately confirmed feature.
+## Safety and limitations
 
-## Provisioning flow
-
-1. Collect each peer's public endpoint, UDP listen port, tunnel address, and explicitly approved route list.
-2. Run read-only preflight checks on both hosts: OS support, WireGuard availability, port conflicts, existing interface/config names, address overlap, route overlap, forwarding state, and firewall manager.
-3. Generate each private/public keypair locally on its owning host. Private keys remain on that host and are written with restrictive file permissions.
-4. Exchange public keys and render peer configurations. Never transfer private keys between hosts.
-5. Show a change preview: interface name, tunnel addresses, peer endpoint, AllowedIPs, routes, forwarding changes, firewall/NAT rules, and affected services.
-6. Require explicit administrator confirmation on both hosts before applying network changes.
-7. Validate configuration before activation, bring up the dedicated interface, and verify a recent handshake and expected route behavior.
-8. If activation or verification fails, restore only the exact routes, sysctls, and firewall rules created by this operation.
-
-## Network and routing rules
-
-- Use a dedicated interface name and dedicated configuration path owned by MULTI-X.
-- Reject overlapping tunnel addresses, local networks, and AllowedIPs.
-- Never replace the default route implicitly.
-- Do not flush firewall tables or rewrite an existing firewall ruleset.
-- Add narrowly scoped forwarding and NAT rules with unique comments/handles so they can be identified and removed safely.
-- Detect whether nftables, iptables, UFW, or firewalld owns the active policy; refuse ambiguous or unsupported states instead of guessing.
-- Preserve existing L2TP/IPsec interfaces, routes, services, and configuration.
-- Apply persistent forwarding settings only after explicit approval and record the previous value for rollback.
-
-## Panel/API behavior
-
-The panel should expose create, inspect, start, stop, rotate-key, and delete operations. Each operation must be authenticated, authorized, CSRF-protected where applicable, rate-limited, and written to the audit log.
-
-Private keys must never be returned by read APIs after initial generation. The UI may show a one-time local setup result only when unavoidable; prefer host-local provisioning so private key material never leaves its host. Logs and error messages must redact key material and credentials.
-
-Tunnel status should distinguish configured, starting, connected (recent handshake), stale/no-handshake, stopped, and error. Display latest handshake age, transfer bytes, endpoint reachability, and last validation error. A successful process start alone must not be reported as a healthy tunnel.
-
-## Safety and ownership
-
-- Every managed resource must carry an ownership marker identifying the MULTI-X tunnel ID.
-- Delete/rollback may remove only resources whose ownership can be verified.
-- If a route, interface, firewall rule, or config file cannot be confidently attributed to MULTI-X, stop and require manual review.
-- Never run destructive network commands such as firewall flushes or broad route deletion.
-- Do not silently modify SSH reachability or the administrator's default route.
-- Require an out-of-band recovery path before applying changes that could interrupt remote access.
-
-## Acceptance tests before release
-
-1. Establish a tunnel between two clean Ubuntu 22.04 hosts and between two clean Ubuntu 24.04 hosts.
-2. Verify selected client-subnet traffic exits through server B and unrelated traffic keeps its original route.
-3. Verify online status requires a recent WireGuard handshake, and byte counters change under traffic.
-4. Restart both hosts and verify only MULTI-X-owned tunnel configuration returns.
-5. Test wrong keys, unreachable endpoint, UDP port conflict, overlapping subnets, missing kernel support, and firewall-manager ambiguity.
-6. Force failure during activation and prove rollback preserves pre-existing routes, firewall rules, L2TP/IPsec, and SSH access.
-7. Delete the tunnel and prove no unrelated interface, route, firewall rule, or service is changed.
-8. Review logs, API responses, backups, and database records to ensure private keys are not exposed.
-
-Do not advertise this feature as production-ready until all acceptance tests pass on real two-host infrastructure.
+- Default routes (0.0.0.0/0 and ::/0) are rejected. Only explicit routes are accepted; routes overlapping the tunnel transport subnet are rejected.
+- The module currently creates one peer per interface. Multi-peer editing, peer rotation, route/firewall policy management, NAT, and automatic LAN forwarding are not implemented.
+- Interface deletion removes its config and stops the interface. Back up configuration securely before deleting.
+- The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
+- Do not expose private keys in support logs or screenshots.
+- CI tests validation and mocked lifecycle behavior. No real two-server handshake or clean-VPS integration test has been completed yet.
