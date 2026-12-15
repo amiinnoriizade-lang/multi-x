@@ -36,6 +36,30 @@ class AccountingHookTests(unittest.TestCase):
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
                                    "client-two", "ppp5", "192.0.2.5", pppd_pid=2345)
 
+    def test_hook_pid_wins_over_reused_interface_pid_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pid_dir = root / "run"
+            proc_dir = root / "proc"
+            pid_dir.mkdir()
+            (pid_dir / "ppp48.pid").write_text("8766")
+            for pid in ("8765", "8766"):
+                (proc_dir / pid).mkdir(parents=True)
+                (proc_dir / pid / "cmdline").write_bytes(
+                    b"/usr/sbin/pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+                )
+            self.assertEqual(
+                accounting.l2tp_engine._pppd_pid_for_iface(
+                    "ppp48", str(pid_dir), str(proc_dir), "8765"
+                ),
+                8765,
+            )
+            self.assertIsNone(
+                accounting.l2tp_engine._pppd_pid_for_iface(
+                    "ppp48", str(pid_dir), str(proc_dir), "9999"
+                )
+            )
+
     def test_up_hook_uses_verified_pid_file_not_wrapper_ppid(self):
         with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4321) as pid_lookup, \
              patch.object(accounting.l2tp_engine, "session_up") as up, \
