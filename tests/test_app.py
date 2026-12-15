@@ -183,7 +183,7 @@ class PanelTests(unittest.TestCase):
             "persistent_keepalive": 25,
         }
         denied = self.client.post("/api/wireguard/tunnels", json=config)
-        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(denied.status_code, 403)
         with patch.object(app.privileged_client, "request", return_value={
             "interface": "mx123", "public_key": "local-public-key", "status": "up"
         }) as engine:
