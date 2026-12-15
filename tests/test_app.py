@@ -310,6 +310,26 @@ class PanelTests(unittest.TestCase):
         self.assertIn("پرداخت تأیید شد", callback.text)
         self.assertIn(f"mx{oid}", callback.text)
 
+    def test_unverified_gateway_cancel_callback_keeps_order_pending(self):
+        plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
+            "name": "Pending callback plan", "duration_days": 10, "quota_bytes": None,
+            "price_minor": 100000, "currency": "IRR"
+        })
+        customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
+            "display_name": "Callback buyer"
+        })
+        order = self.client.post("/api/sales/orders", headers=self.headers(), json={
+            "customer_id": customer.json()["customer"]["id"],
+            "plan_id": plan.json()["plan"]["id"], "payment_method": "gateway"
+        })
+        oid = order.json()["order"]["id"]
+        sales_engine.save_gateway_authority(app.DB_PATH, oid, "A-cancel-unverified")
+        response = self.client.get(
+            "/api/payments/zarinpal/callback?Authority=A-cancel-unverified&Status=NOK")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("تأیید نشد", response.text)
+        self.assertEqual(sales_engine.get_order(app.DB_PATH, oid)["status"], "pending")
+
     def test_sales_summary_requires_admin_session(self):
         self.client.cookies.clear()
         response = self.client.get("/api/sales/summary")
