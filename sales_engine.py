@@ -344,10 +344,26 @@ def mark_fulfilled(db_path, order_id, vpn_username):
     return {"order_id": order_id, "status": "fulfilled", "vpn_username": vpn_username}
 
 def get_receipt_path(db_path, order_id):
+    """Return only a regular receipt file located beneath the configured receipt root."""
+    raw_root = os.environ.get("MULTIX_RECEIPTS_DIR", "/var/lib/multi-x/receipts")
+    root = Path(raw_root).resolve()
     with connect(db_path) as c:
         row = c.execute("SELECT stored_path FROM payment_receipts WHERE order_id=? ORDER BY id DESC LIMIT 1",
                         (order_id,)).fetchone()
-        return row["stored_path"] if row else None
+    if not row:
+        return None
+    candidate = Path(row["stored_path"])
+    try:
+        # Reject symlinks before resolving; stored paths must remain inside the receipt vault.
+        if candidate.is_symlink():
+            return None
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root)
+        if not resolved.is_file():
+            return None
+        return str(resolved)
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 def get_order(db_path, order_id):
