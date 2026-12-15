@@ -4,7 +4,7 @@ from pathlib import Path
 
 from l2tp_engine import (
     L2TPError, create_account, delete_account, init_schema, list_accounts,
-    online_accounts, renew_account, set_enabled, session_up, poll_accounting, session_down,
+    active_sessions, online_accounts, renew_account, set_enabled, session_up, poll_accounting, session_down,
     _terminate_pppd_iface,
 )
 
@@ -405,6 +405,22 @@ class L2TPEngineTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(row[0], "history_delete_user")
         self.assertIsNone(row[1])
+
+    def test_active_sessions_require_a_live_ppp_interface(self):
+        create_account(self.db, self.chap, "x" * 40, "live_state_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp44" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "live_state_user", "ppp44",
+                   sysfs_dir=str(sysroot))
+        rows = active_sessions(self.db, str(sysroot))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["username"], "live_state_user")
+        import shutil
+        shutil.rmtree(sysroot / "ppp44")
+        self.assertEqual(active_sessions(self.db, str(sysroot)), [])
 
     def test_online_hook_file_parser(self):
         (self.online / "ppp0").write_text("customer_5 192.0.2.10 ppp0 2026-12-14 10:00:00\n")
