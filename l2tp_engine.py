@@ -31,6 +31,7 @@ def connect(db_path):
 
 def init_schema(db_path):
     with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
         c.execute("""CREATE TABLE IF NOT EXISTS vpn_accounts(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
