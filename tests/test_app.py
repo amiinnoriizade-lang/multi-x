@@ -13,6 +13,7 @@ import sales_engine
 _TMP = tempfile.TemporaryDirectory()
 os.environ["MULTIX_SESSION_SECRET"] = "test-secret-" + ("x" * 48)
 os.environ["MULTIX_DB"] = str(Path(_TMP.name) / "test.sqlite3")
+os.environ["MULTIX_OPENVPN_DB"] = str(Path(_TMP.name) / "openvpn" / "openvpn.sqlite3")
 os.environ["MULTIX_COOKIE_SECURE"] = "0"
 os.environ["MULTIX_ADMIN_USER"] = "admin"
 os.environ["MULTIX_ADMIN_PASSWORD"] = "initial-password-123"
