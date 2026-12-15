@@ -95,16 +95,16 @@ class OpenVPNEngineTests(unittest.TestCase):
         def serve():
             conn, _ = server.accept()
             with conn:
-                conn.sendall(b"OpenVPN Management Interface\\n")
+                conn.sendall(b"OpenVPN Management Interface\n")
                 received.append(conn.recv(1024))
-                conn.sendall(b"SUCCESS: common name 'client1' killed\\n")
+                conn.sendall(b"SUCCESS: common name 'client1' killed\n")
             server.close()
 
         thread = threading.Thread(target=serve)
         thread.start()
         self.assertTrue(ov.disconnect_user(path, "client1"))
         thread.join(timeout=3)
-        self.assertEqual(received, [b"kill cn client1\\n"])
+        self.assertEqual(received, [b"kill cn client1\n"])
 
     def test_password_is_salted_and_authentication_checks_account_state(self):
         self.create()
