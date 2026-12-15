@@ -240,11 +240,8 @@ async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action, order_text = query.data.split(":", 1)
     order_id = int(order_text)
     if action == "reject":
-        try:
-            sales_engine.reject_manual(DB, order_id, reviewer=query.from_user.id)
-            await query.edit_message_caption(caption=f"سفارش {order_id} رد شد.")
-        except sales_engine.SalesError as exc:
-            await query.edit_message_caption(caption=f"خطا: {exc}")
+        await query.edit_message_caption(
+            caption=f"برای رد سفارش {order_id} همراه با ثبت علت، این دستور را ارسال کنید:\n/reject_order {order_id} علت رد")
         return
     try:
         sales_engine.approve_manual(DB, order_id, reviewer=query.from_user.id)
@@ -259,6 +256,29 @@ async def review_order(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as exc:
         log.exception("fulfillment failed for order %s", order_id)
         await query.edit_message_caption(caption=f"تحویل ناموفق بود؛ پس از بررسی خطا دوباره تلاش کنید. {str(exc)[:180]}")
+
+
+
+async def reject_order_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    if not is_admin(user.id):
+        await update.message.reply_text("دسترسی مدیر لازم است.")
+        return
+    args = list(getattr(context, "args", []) or [])
+    if len(args) < 2:
+        await update.message.reply_text("روش استفاده:\n/reject_order شماره_سفارش علت_رد")
+        return
+    try:
+        order_id = int(args[0])
+        note = " ".join(args[1:]).strip()
+        if not note:
+            raise ValueError("علت رد را وارد کنید.")
+        if len(note) > 500:
+            raise ValueError("علت رد حداکثر ۵۰۰ نویسه است.")
+        result = sales_engine.reject_manual(DB, order_id, reviewer=user.id, note=note)
+        await update.message.reply_text(f"سفارش {order_id} رد شد. علت ثبت‌شده: {note}")
+    except (ValueError, sales_engine.SalesError) as exc:
+        await update.message.reply_text(f"رد سفارش انجام نشد: {str(exc)[:180]}")
 
 
 async def my_orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -352,6 +372,7 @@ def main():
     app = Application.builder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("myorders", my_orders))
+    app.add_handler(CommandHandler("reject_order", reject_order_command))
     app.add_handler(CommandHandler("myaccount", my_account))
     app.add_handler(CommandHandler("renew", renew_accounts))
     app.add_handler(CommandHandler("cancel", cancel))
