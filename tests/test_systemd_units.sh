@@ -16,6 +16,7 @@ grep -Eq '^ReadWritePaths=.* /etc/multi-x/wireguard /run/multi-x' "$engine"
 grep -Fq 'wireguard-tools' install.sh
 grep -Fq 'nftables' install.sh
 grep -Fq '/etc/modules-load.d/multi-x-wireguard.conf' install.sh
+grep -Fq "wireguard\\ntun" install.sh
 grep -Fq 'systemd/multi-x-wireguard@.service /etc/systemd/system/multi-x-wireguard@.service' install.sh
 grep -Fq 'ExecStart=/usr/bin/wg-quick up /etc/multi-x/wireguard/%i.conf' "$wireguard"
 grep -Fq 'systemd/multi-x-wireguard-boot.service /etc/systemd/system/multi-x-wireguard-boot.service' install.sh
