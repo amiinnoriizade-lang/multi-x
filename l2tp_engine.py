@@ -45,7 +45,7 @@ def init_schema(db_path):
         c.execute("""CREATE TABLE IF NOT EXISTS vpn_sessions(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL,
-            iface TEXT NOT NULL UNIQUE,
+            iface TEXT NOT NULL,
             remote_ip TEXT,
             started_at INTEGER NOT NULL,
             ended_at INTEGER,
@@ -59,6 +59,41 @@ def init_schema(db_path):
             c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_rx_bytes INTEGER NOT NULL DEFAULT 0")
         if "last_tx_bytes" not in cols:
             c.execute("ALTER TABLE vpn_sessions ADD COLUMN last_tx_bytes INTEGER NOT NULL DEFAULT 0")
+
+        # Older MULTI-X builds enforced one lifetime row per PPP interface.
+        # Rebuild that table so a reused pppN interface can retain session history.
+        unique_iface = False
+        for index in c.execute("PRAGMA index_list(vpn_sessions)").fetchall():
+            if index["unique"]:
+                names = [r["name"] for r in c.execute(
+                    "PRAGMA index_info(" + '"' + index["name"].replace('"', '""') + '"' + ")"
+                ).fetchall()]
+                if names == ["iface"]:
+                    unique_iface = True
+                    break
+        if unique_iface:
+            c.execute("""CREATE TABLE vpn_sessions_new(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                iface TEXT NOT NULL,
+                remote_ip TEXT,
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                rx_bytes INTEGER NOT NULL DEFAULT 0,
+                tx_bytes INTEGER NOT NULL DEFAULT 0,
+                last_rx_bytes INTEGER NOT NULL DEFAULT 0,
+                last_tx_bytes INTEGER NOT NULL DEFAULT 0
+            )""")
+            c.execute("""INSERT INTO vpn_sessions_new(
+                id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes
+            ) SELECT id,username,iface,remote_ip,started_at,ended_at,rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes
+              FROM vpn_sessions""")
+            c.execute("DROP TABLE vpn_sessions")
+            c.execute("ALTER TABLE vpn_sessions_new RENAME TO vpn_sessions")
+        c.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_vpn_sessions_active_iface
+                     ON vpn_sessions(iface) WHERE ended_at IS NULL""")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_vpn_sessions_username_active
+                     ON vpn_sessions(username,ended_at)""")
 
 
 def make_password(length=20):
@@ -365,11 +400,21 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
             elif account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
                 rejection = "Account quota is exhausted"
             if not rejection:
+                previous = c.execute(
+                    "SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)
+                ).fetchone()
+                if previous:
+                    # PPP interface names are reused. Finalize the previous
+                    # session before opening a new row instead of overwriting history.
+                    old_rx = counters[0] - previous["last_rx_bytes"] if counters[0] >= previous["last_rx_bytes"] else counters[0]
+                    old_tx = counters[1] - previous["last_tx_bytes"] if counters[1] >= previous["last_tx_bytes"] else counters[1]
+                    c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                        last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=? AND ended_at IS NULL""",
+                        (old_rx, old_tx, counters[0], counters[1], now, previous["id"]))
+                    c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                              (old_rx + old_tx, now, previous["username"]))
                 c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
-                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)
-                    ON CONFLICT(iface) DO UPDATE SET username=excluded.username,remote_ip=excluded.remote_ip,
-                    started_at=excluded.started_at,ended_at=NULL,rx_bytes=0,tx_bytes=0,
-                    last_rx_bytes=excluded.last_rx_bytes,last_tx_bytes=excluded.last_tx_bytes""",
+                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
                     (username, iface, remote_ip, now, counters[0], counters[1]))
     except Exception:
         # Never leave an authenticated PPP link online without a durable
