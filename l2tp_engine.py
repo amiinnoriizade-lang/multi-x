@@ -377,7 +377,7 @@ def online_accounts(online_dir):
     return result
 
 def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc", candidate_pid=None):
-    """Return only a PID whose live command line identifies this xl2tpd pppd."""
+    """Return only the PID belonging to this hook's xl2tpd pppd process."""
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return None
 
@@ -395,19 +395,18 @@ def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc", candidate_pid=N
         except (OSError, TypeError, ValueError, ProcessLookupError):
             return None
 
-    # pppd exports PPPD_PID to its hook scripts. Prefer the interface PID file,
-    # but accept the hook-provided PID when the file is temporarily unavailable.
+    # A hook-provided PID identifies the exact pppd instance that invoked it.
+    # Never substitute a newer pppN.pid value for a stale hook: Linux may have
+    # already reused the interface, and that could terminate a different user.
+    if candidate_pid is not None:
+        return verified(candidate_pid)
+
+    # Compatibility fallback for environments where pppd does not export PID.
     try:
         file_pid = (Path(pid_dir) / (iface + ".pid")).read_text().strip()
     except OSError:
-        file_pid = None
-    for candidate in (file_pid, candidate_pid):
-        if candidate is None:
-            continue
-        pid = verified(candidate)
-        if pid is not None:
-            return pid
-    return None
+        return None
+    return verified(file_pid)
 
 
 def active_sessions(db_path, sysfs_dir="/sys/class/net"):
