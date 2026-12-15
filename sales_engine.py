@@ -87,6 +87,8 @@ def init_schema(db_path):
             c.execute("ALTER TABLE orders ADD COLUMN renew_username TEXT")
         if "fulfillment_expires_at" not in order_cols:
             c.execute("ALTER TABLE orders ADD COLUMN fulfillment_expires_at INTEGER")
+        if "paid_at" not in order_cols:
+            c.execute("ALTER TABLE orders ADD COLUMN paid_at INTEGER")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_authority ON orders(gateway_authority) WHERE gateway_authority IS NOT NULL")
 
 
@@ -206,7 +208,7 @@ def approve_manual(db_path, order_id, reviewer=None, note=""):
             raise SalesError("A receipt is required before approval")
         if order["status"] == "review":
             now = int(time.time())
-            c.execute("UPDATE orders SET status='paid',updated_at=? WHERE id=?", (now, order_id))
+            c.execute("UPDATE orders SET status='paid',paid_at=COALESCE(paid_at,?),updated_at=? WHERE id=?", (now, now, order_id))
             c.execute("""INSERT INTO payment_reviews(order_id,decision,reviewer,note,reviewed_at)
                 VALUES(?,'approved',?,?,?)""",
                 (order_id, None if reviewer is None else str(reviewer), str(note or "")[:500], now))
@@ -246,8 +248,9 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified, gateway_r
                       (provider, event_id, order_id, int(time.time())))
         except sqlite3.IntegrityError:
             raise SalesError("Payment event was already processed")
-        c.execute("UPDATE orders SET status='paid',gateway_payment_id=?,gateway_ref=?,updated_at=? WHERE id=?",
-                  (event_id, gateway_ref, int(time.time()), order_id))
+        now = int(time.time())
+        c.execute("UPDATE orders SET status='paid',paid_at=?,gateway_payment_id=?,gateway_ref=?,updated_at=? WHERE id=?",
+                  (now, event_id, gateway_ref, now, order_id))
     return {"order_id": order_id, "status": "paid", "duplicate_event": False}
 
 
