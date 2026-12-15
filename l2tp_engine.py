@@ -620,13 +620,24 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
             "retried_blocked_sessions": retried}
 
 
-def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
+def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net", username=None):
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return
+    marker = Path(online_dir) / iface
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
-        counters = _iface_counters(iface, sysfs_dir)
         row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
+        # PPP interface names are reusable. Ignore a delayed hook from an older peer.
+        if username and row and row["username"] != username:
+            return
+        if username and marker.exists():
+            try:
+                item = json.loads(marker.read_text(encoding="utf-8"))
+                if isinstance(item, dict) and item.get("username") != username:
+                    return
+            except (OSError, ValueError):
+                pass
+        counters = _iface_counters(iface, sysfs_dir)
         if row:
             if counters is not None:
                 rx_delta = counters[0] - row["last_rx_bytes"] if counters[0] >= row["last_rx_bytes"] else counters[0]
@@ -639,6 +650,6 @@ def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net"):
             else:
                 c.execute("UPDATE vpn_sessions SET ended_at=? WHERE id=?", (int(time.time()), row["id"]))
     try:
-        (Path(online_dir) / iface).unlink()
+        marker.unlink()
     except FileNotFoundError:
         pass
