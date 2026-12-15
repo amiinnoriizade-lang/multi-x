@@ -265,17 +265,34 @@ async def my_orders(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     with sales_engine.connect(DB) as conn:
         customer = conn.execute("SELECT id FROM customers WHERE telegram_id=?", (user_id,)).fetchone()
-        if not customer:
-            await update.message.reply_text("هنوز سفارشی ندارید.")
-            return
-        rows = conn.execute("""SELECT o.id,o.status,o.amount_minor,o.currency,p.name
-            FROM orders o JOIN plans p ON p.id=o.plan_id WHERE o.customer_id=?
-            ORDER BY o.id DESC LIMIT 10""", (customer["id"],)).fetchall()
+    if not customer:
+        await update.message.reply_text("هنوز سفارشی ندارید.")
+        return
+    rows = sales_engine.customer_orders(DB, customer["id"], limit=20)
     if not rows:
         await update.message.reply_text("هنوز سفارشی ندارید.")
         return
-    lines = [f'#{r["id"]} · {r["name"]} · {r["amount_minor"]:,} {r["currency"]} · {r["status"]}' for r in rows]
-    await update.message.reply_text("\n".join(lines))
+    statuses = {
+        "pending": "در انتظار پرداخت", "review": "در انتظار بررسی رسید",
+        "paid": "پرداخت‌شده", "fulfilling": "در حال تحویل",
+        "fulfilled": "تحویل‌شده", "rejected": "ردشده", "failed": "ناموفق",
+    }
+    methods = {"card_transfer": "کارت‌به‌کارت", "gateway": "درگاه آنلاین"}
+    lines = ["تاریخچه سفارش‌ها و تمدیدهای شما:"]
+    for row in rows:
+        kind = f'تمدید {row["renew_username"]}' if row["renew_username"] else "سرویس جدید"
+        service = row["vpn_username"] or row["renew_username"] or "هنوز تحویل نشده"
+        created = datetime.fromtimestamp(row["created_at"]).strftime("%Y-%m-%d %H:%M")
+        lines.extend([
+            "",
+            f'#{row["id"]} · {row["plan_name"]} · {kind}',
+            f'وضعیت: {statuses.get(row["status"], row["status"])}',
+            f'مبلغ: {row["amount_minor"]:,} {row["currency"]} · {methods.get(row["payment_method"], row["payment_method"])}',
+            f'سرویس: {service}',
+            f'ثبت سفارش: {created}',
+            ("رسید ارسال شده و منتظر بررسی مدیر است." if row["status"] == "review" else "")
+        ])
+    await update.message.reply_text("\n".join(line for line in lines if line))
 
 
 async def my_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
