@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+import os
+import sys
+import openvpn_engine
+
+def main():
+    username = os.environ.get("username") or os.environ.get("common_name", "")
+    rx = os.environ.get("bytes_received")
+    tx = os.environ.get("bytes_sent")
+    try:
+        openvpn_engine.session_down(
+            os.environ.get("MULTIX_DB", "/var/lib/multi-x/multix.sqlite3"),
+            username,
+            os.environ.get("trusted_ip", ""),
+            os.environ.get("trusted_port", ""),
+            rx_bytes=rx,
+            tx_bytes=tx,
+        )
+    except (openvpn_engine.OpenVPNError, OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1)
+
+if __name__ == "__main__":
+    main()
