@@ -83,6 +83,29 @@ class OpenVPNEngineTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
 
+    def test_management_disconnect_uses_common_name_command(self):
+        import socket
+        import threading
+        path = str(Path(self.tmp.name) / "management.sock")
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(path)
+        server.listen(1)
+        received = []
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                conn.sendall(b"OpenVPN Management Interface\\n")
+                received.append(conn.recv(1024))
+                conn.sendall(b"SUCCESS: common name 'client1' killed\\n")
+            server.close()
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        self.assertTrue(ov.disconnect_user(path, "client1"))
+        thread.join(timeout=3)
+        self.assertEqual(received, [b"kill cn client1\\n"])
+
     def test_password_is_salted_and_authentication_checks_account_state(self):
         self.create()
         row = ov.list_accounts(self.db)[0]
