@@ -8,7 +8,7 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 - Generates the local private key with wg genkey; the private key is written only to /etc/multi-x/wireguard/<interface>.conf, mode 0600.
 - Returns the local public key once so it can be entered on the remote server.
 - Accepts the remote public key, endpoint, tunnel addresses and explicit remote LAN routes.
-- Starts and enables a dedicated systemd unit; tunnels return automatically after reboot.
+- Starts a dedicated systemd instance unit; a boot-time restore service brings saved tunnel configs back after reboot.
 - Reports interface state, peer handshake timestamp and byte counters.
 - Deletes the interface and its local configuration on administrator request.
 
