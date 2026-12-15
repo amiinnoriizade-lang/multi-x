@@ -37,7 +37,7 @@ def main():
             raise SystemExit("MULTIX_SESSION_SECRET is missing or too short")
         while True:
             l2tp_engine.poll_accounting(DB, CHAP, ONLINE, SECRET)
-            time.sleep(max(5, int(os.environ.get("MULTIX_ACCOUNTING_INTERVAL", "10"))))
+            time.sleep(max(1, int(os.environ.get("MULTIX_ACCOUNTING_INTERVAL", "2"))))
 
 
 if __name__ == "__main__":
