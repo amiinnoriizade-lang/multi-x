@@ -263,7 +263,7 @@ def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc"):
         pid = int((Path(pid_dir) / (iface + ".pid")).read_text().strip())
         raw = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
         argv = [part.decode(errors="ignore") for part in raw.split(b"\\x00") if part]
-        if not argv or Path(argv[0]).name != "pppd" or "options.xl2tpd" not in argv:
+        if not argv or Path(argv[0]).name != "pppd" or not any(Path(arg).name == "options.xl2tpd" for arg in argv):
             return None
         return pid
     except (OSError, ValueError, ProcessLookupError):
