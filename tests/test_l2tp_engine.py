@@ -104,6 +104,23 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(Path(self.chap).read_text(), before)
         self.assertEqual(list_accounts(self.db)[0]["username"], "rollback_delete")
 
+    def test_account_cannot_be_reenabled_until_old_ppp_session_ends(self):
+        create_account(self.db, self.chap, "x" * 40, "reenable_after_disconnect")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp51" / "statistics"
+        stats.mkdir(parents=True)
+        (stats / "rx_bytes").write_text("0")
+        (stats / "tx_bytes").write_text("0")
+        session_up(self.db, str(self.online), "reenable_after_disconnect", "ppp51",
+                   sysfs_dir=str(sysroot))
+        set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", False)
+        with self.assertRaisesRegex(L2TPError, "still disconnecting"):
+            set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", True)
+        session_down(self.db, str(self.online), "ppp51", sysfs_dir=str(sysroot))
+        enabled = set_enabled(self.db, self.chap, "x" * 40, "reenable_after_disconnect", True)
+        self.assertTrue(enabled["changed"])
+        self.assertTrue(enabled["password"])
+
     def test_expired_or_exhausted_account_cannot_be_enabled_until_renewed(self):
         create_account(self.db, self.chap, "x" * 40, "blocked_enable", quota_bytes=100)
         with __import__("sqlite3").connect(self.db) as conn:
