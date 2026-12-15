@@ -348,7 +348,7 @@ class L2TPEngineTests(unittest.TestCase):
                 set_enabled(self.db, self.chap, "x" * 40, "race_user", False)
             return result
 
-        with patch("pathlib.Path.write_text", new=write_then_disable), \\
+        with patch("pathlib.Path.write_text", new=write_then_disable), \
              patch("l2tp_engine.os.kill") as kill:
             with self.assertRaisesRegex(L2TPError, "disabled during session"):
                 session_up(self.db, str(self.online), "race_user", "ppp41",
