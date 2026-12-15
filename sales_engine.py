@@ -90,7 +90,6 @@ def init_schema(db_path):
         if "paid_at" not in order_cols:
             c.execute("ALTER TABLE orders ADD COLUMN paid_at INTEGER")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_authority ON orders(gateway_authority) WHERE gateway_authority IS NOT NULL")
-        c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_gateway_ref ON orders(gateway_ref) WHERE gateway_ref IS NOT NULL")
 
 
 def create_plan(db_path, name, duration_days, quota_bytes, price_minor, currency="IRR"):
@@ -256,6 +255,9 @@ def mark_gateway_paid(db_path, order_id, provider, event_id, verified, gateway_r
         order = c.execute("SELECT status,payment_method FROM orders WHERE id=?", (order_id,)).fetchone()
         if not order or order["payment_method"] != "gateway" or order["status"] != "pending":
             raise SalesError("Order is not awaiting gateway payment")
+        if gateway_ref and c.execute("SELECT 1 FROM orders WHERE gateway_ref=? AND id<>?",
+                                     (gateway_ref, order_id)).fetchone():
+            raise SalesError("Gateway reference was already used for another order")
         try:
             c.execute("INSERT INTO payment_events(provider,event_id,order_id,received_at) VALUES(?,?,?,?)",
                       (provider, event_id, order_id, int(time.time())))
