@@ -624,14 +624,18 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
 def session_down(db_path, online_dir, iface, sysfs_dir="/sys/class/net", username=None):
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return
+    # Without the authenticated peer identity, an interface name alone is not
+    # sufficient: Linux can reuse pppN before a delayed down hook runs.
+    if not username or not USERNAME_RE.fullmatch(username):
+        return
     marker = Path(online_dir) / iface
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)).fetchone()
         # PPP interface names are reusable. Ignore a delayed hook from an older peer.
-        if username and row and row["username"] != username:
+        if row and row["username"] != username:
             return
-        if username and marker.exists():
+        if marker.exists():
             try:
                 item = json.loads(marker.read_text(encoding="utf-8"))
                 if isinstance(item, dict) and item.get("username") != username:
