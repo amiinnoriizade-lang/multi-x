@@ -135,6 +135,21 @@ def _secrets_field(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _validate_l2tp_credentials(username, password):
+    # Ubuntu's stock pppd uses MAXNAMELEN=256 (including NUL) and
+    # MAXSECRETLEN=256 for CHAP secrets. MS-CHAPv2 cannot authenticate
+    # longer secrets reliably; reject instead of silently accepting truncation.
+    try:
+        username_bytes = username.encode("utf-8")
+        password_bytes = password.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise L2TPError("Credentials must be valid UTF-8 text") from exc
+    if len(username_bytes) > 255:
+        raise L2TPError("L2TP username exceeds the pppd limit of 255 UTF-8 bytes")
+    if len(password_bytes) > 256:
+        raise L2TPError("L2TP password exceeds the pppd MS-CHAPv2 limit of 256 UTF-8 bytes")
+
+
 def _entry_username(line):
     try:
         fields = shlex.split(line, comments=True, posix=True)
@@ -178,12 +193,14 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
     _secrets_field(username)
     if password is not None:
         _secrets_field(password)
+        _validate_l2tp_credentials(username, password)
     now = int(time.time())
     if expires_at is not None and expires_at <= now:
         raise L2TPError("Expiry must be in the future")
     if quota_bytes is not None and quota_bytes < 0:
         raise L2TPError("Quota cannot be negative")
     password = password if password is not None else make_password()
+    _validate_l2tp_credentials(username, password)
     with connect(db_path) as c:
         if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
             raise L2TPError("Username already exists")
@@ -219,6 +236,7 @@ def set_enabled(db_path, chap_path, secret, username, enabled):
         password = None
         if enabled:
             password = make_password()
+            _validate_l2tp_credentials(username, password)
             _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
             digest = password_digest(password, secret)
         else:
