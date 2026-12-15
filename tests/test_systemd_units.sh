@@ -33,48 +33,22 @@ grep -Fxq 'ExecStartPre=/usr/bin/rm -f /run/multi-x-openvpn/status.log /run/mult
 grep -Fxq 'ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf' "$openvpn"
 grep -Fxq 'User=root' "$openvpn"
 grep -Fxq 'UMask=0007' "$openvpn"
-grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn"
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn_accounting"
+grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x-openvpn$' "$openvpn"
+grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x-openvpn$' "$openvpn_accounting"
+grep -Eq '^ReadWritePaths=.* /var/lib/multi-x-openvpn /run/multi-x$' "$web"
+! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn"
+! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn_accounting"
+grep -Fxq 'ProtectKernelModules=true' "$openvpn"
+grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
+grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
+grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
+grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
+grep -Fq 'user multi-x-openvpn' install.sh
+grep -Fq 'group multix-openvpn' install.sh
+grep -Fq 'install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn' install.sh
 grep -Fq 'runuser -u multix -- env MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' install.sh
-! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn"
-! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn_accounting"
-grep -Fxq 'ProtectKernelModules=true' "$openvpn"
-grep -Eq '^ReadWritePaths=.* /run/multi-x-openvpn$' "$openvpn"
-grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
-grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
-grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
-grep -Eq '^ReadWritePaths=.* /run/multi-x-openvpn$' "$openvpn_accounting"
-grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
-grep -Fq 'user multi-x-openvpn' install.sh
-grep -Fq 'group multix-openvpn' install.sh
-grep -Fq 'install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn' install.sh
-grep -Fq 'systemd/multi-x-openvpn.service /etc/systemd/system/multi-x-openvpn.service' install.sh
-grep -Fq 'systemd/multi-x-openvpn-accounting.service /etc/systemd/system/multi-x-openvpn-accounting.service' install.sh
-
-if grep -Eq '^ReadWritePaths=.*(^|[[:space:]])/run([[:space:]]|$)' "$engine" "$accounting" "$openvpn" "$openvpn_accounting"; then
-  echo "A service has unrestricted /run write access" >&2
-  exit 1
-fi
-
-grep -Fq 'install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf' install.sh
-grep -Fq 'systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf' install.sh
-echo "MULTI-X runtime directory and service ordering checks passed"
- "$web"
-grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn"
-grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn_accounting"
-! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn"
-! grep -Fq 'EnvironmentFile=/etc/multi-x/multi-x.env' "$openvpn_accounting"
-grep -Fxq 'ProtectKernelModules=true' "$openvpn"
-grep -Eq '^ReadWritePaths=.* /run/multi-x-openvpn$' "$openvpn"
-grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
-grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
-grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
-grep -Eq '^ReadWritePaths=.* /run/multi-x-openvpn$' "$openvpn_accounting"
-grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
-grep -Fq 'user multi-x-openvpn' install.sh
-grep -Fq 'group multix-openvpn' install.sh
-grep -Fq 'install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn' install.sh
 grep -Fq 'systemd/multi-x-openvpn.service /etc/systemd/system/multi-x-openvpn.service' install.sh
 grep -Fq 'systemd/multi-x-openvpn-accounting.service /etc/systemd/system/multi-x-openvpn-accounting.service' install.sh
 
