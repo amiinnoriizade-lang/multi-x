@@ -467,6 +467,32 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["disconnect_quota"])
         kill.assert_called_once()
 
+    def test_poll_does_not_disable_account_renewed_after_stale_quota_snapshot(self):
+        import sqlite3
+        import l2tp_engine
+        from unittest.mock import patch
+
+        create_account(self.db, self.chap, "x" * 40, "renew_during_poll", quota_bytes=100)
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=100 WHERE username='renew_during_poll'")
+        original = l2tp_engine.set_enabled
+
+        def renew_before_automatic_disable(db_path, chap_path, secret, username, enabled,
+                                           only_if_blocked=False, now=None):
+            renew_account(db_path, username, add_days=30, quota_bytes=200, reset_usage=True)
+            return original(db_path, chap_path, secret, username, enabled,
+                            only_if_blocked=only_if_blocked, now=now)
+
+        with patch.object(l2tp_engine, "set_enabled", side_effect=renew_before_automatic_disable):
+            result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                sysfs_dir=str(Path(self.tmp.name) / "sys"))
+
+        account = list_accounts(self.db)[0]
+        self.assertEqual(result["disabled_accounts"], [])
+        self.assertTrue(account["enabled"])
+        self.assertEqual(account["quota_bytes"], 200)
+        self.assertEqual(account["used_bytes"], 0)
+
     def test_zero_expiry_timestamp_is_treated_as_expired(self):
         create_account(self.db, self.chap, "x" * 40, "zero_expiry_user")
         with __import__("sqlite3").connect(self.db) as conn:
