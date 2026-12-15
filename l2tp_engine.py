@@ -513,7 +513,7 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
         accounts = c.execute("SELECT username,enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE enabled=1").fetchall()
     disabled = []
     for account in accounts:
-        expired = bool(account["expires_at"] and account["expires_at"] <= now)
+        expired = account["expires_at"] is not None and account["expires_at"] <= now
         exhausted = bool(account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"])
         if expired or exhausted:
             set_enabled(db_path, chap_path, secret, account["username"], False)
