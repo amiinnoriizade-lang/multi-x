@@ -66,7 +66,10 @@ def create_tunnel(data, config_dir="/etc/multi-x/wireguard"):
             _run(["wg-quick", "up", str(path)])
         except Exception:
             # wg-quick may have created the link before a later route step failed.
-            _run(["wg-quick", "down", str(path)], check=False)
+            try:
+                _run(["wg-quick", "down", str(path)], check=False)
+            except Exception:
+                pass
             path.unlink(missing_ok=True)
             raise
     finally:
