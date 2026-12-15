@@ -204,3 +204,23 @@ def render_config(data, private_key):
         "",
     ])
     return "\n".join(lines)
+
+
+def render_nft_policy(data):
+    """Render isolated, narrowly-scoped IPv4 forwarding and NAT rules."""
+    config = validate_tunnel(data)
+    if config["traffic_mode"] != "exit_gateway":
+        raise WireGuardError("NFT policy is only available in exit-gateway mode")
+    interface = config["interface"]
+    wan = config["wan_interface"]
+    source = config["source_subnet"]
+    return "\\n".join([
+        f"add table inet {interface}",
+        f"add chain inet {interface} forward {{ type filter hook forward priority filter; policy accept; }}",
+        f'add rule inet {interface} forward iifname "{interface}" oifname "{wan}" ip saddr {source} accept',
+        f'add rule inet {interface} forward iifname "{wan}" oifname "{interface}" ip daddr {source} ct state established,related accept',
+        f"add table ip {interface}_nat",
+        f"add chain ip {interface}_nat postrouting {{ type nat hook postrouting priority srcnat; policy accept; }}",
+        f'add rule ip {interface}_nat postrouting ip saddr {source} oifname "{wan}" masquerade',
+        "",
+    ])
