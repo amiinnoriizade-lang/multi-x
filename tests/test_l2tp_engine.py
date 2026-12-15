@@ -783,5 +783,57 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result[0]["iface"], "ppp0")
 
 
+    def test_chap_file_is_restored_when_database_commit_fails(self):
+        import sqlite3
+        from unittest.mock import patch
+        import l2tp_engine
+
+        real_connect = l2tp_engine.connect
+
+        def failing_commit_connection(db_path):
+            raw = real_connect(db_path)
+
+            class FailingCommit:
+                def __enter__(self):
+                    return self
+
+                def __getattr__(self, name):
+                    return getattr(raw, name)
+
+                def __exit__(self, exc_type, exc, tb):
+                    raw.rollback()
+                    raw.close()
+                    if exc_type is None:
+                        raise sqlite3.OperationalError("forced commit failure")
+                    return False
+
+            return FailingCommit()
+
+        # Account creation must not leave an orphaned CHAP credential.
+        before = Path(self.chap).read_text()
+        with patch.object(l2tp_engine, "connect", side_effect=failing_commit_connection):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "forced commit"):
+                create_account(self.db, self.chap, "x" * 40, "commit_create")
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertEqual(list_accounts(self.db), [])
+
+        # Disabling must restore the credential if its DB transaction cannot commit.
+        create_account(self.db, self.chap, "x" * 40, "commit_disable")
+        before = Path(self.chap).read_text()
+        with patch.object(l2tp_engine, "connect", side_effect=failing_commit_connection):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "forced commit"):
+                set_enabled(self.db, self.chap, "x" * 40, "commit_disable", False)
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertTrue(next(x for x in list_accounts(self.db)
+                             if x["username"] == "commit_disable")["enabled"])
+
+        # Deleting must likewise preserve both DB account and CHAP entry.
+        with patch.object(l2tp_engine, "connect", side_effect=failing_commit_connection):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "forced commit"):
+                delete_account(self.db, self.chap, "commit_disable")
+        self.assertEqual(Path(self.chap).read_text(), before)
+        self.assertTrue(any(x["username"] == "commit_disable" for x in list_accounts(self.db)))
+
+
 if __name__ == "__main__":
     unittest.main()
