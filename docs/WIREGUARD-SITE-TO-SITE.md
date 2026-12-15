@@ -11,7 +11,7 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 - Returns the local public key once so it can be entered on the remote server.
 - Accepts the remote public key, endpoint, tunnel addresses and explicit remote LAN routes.
 - Starts a dedicated systemd instance unit; a boot-time restore service brings saved tunnel configs back after reboot.
-- Reports interface state, peer handshake timestamp and byte counters.
+- Reports interface state separately from peer reachability: no handshake, recent handshake (within 180 seconds), or stale handshake; also reports endpoint, AllowedIPs, keepalive and RX/TX byte counters.
 - Deletes the interface and its local configuration on administrator request.
 
 ## Create a site-to-site link
@@ -22,7 +22,7 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 4. On server B, create the reciprocal tunnel: endpoint A, public key A, local address 10.77.0.2/30, peer address 10.77.0.1/30, AllowedIPs 192.168.10.0/24.
 5. Permit the chosen UDP listen port on both provider firewalls and any host firewall. The installer intentionally does not rewrite firewall policies for WireGuard.
 6. Ensure IP forwarding and explicit forwarding policy allow only the desired LAN-to-LAN traffic. Do not add broad any-to-any forwarding rules.
-7. Check the tunnel status in both panels. A nonzero latest handshake and increasing transfer counters indicate peer communication; they do not alone prove end-to-end LAN routing.
+7. Check the tunnel status in both panels. A recent latest handshake (the panel labels handshakes up to 180 seconds old as recent) indicates peer communication. An interface marked up without a recent handshake is not a healthy tunnel. Increasing transfer counters show traffic exchange, but do not alone prove end-to-end LAN routing.
 
 ## Route an L2TP client subnet through the remote peer (IPv4)
 
@@ -45,4 +45,4 @@ To return to ordinary site-to-site routing, delete the tunnel and recreate it in
 - Interface deletion disables its systemd unit, removes its config and stops the interface. Back up configuration securely before deleting.
 - The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
 - Do not expose private keys in support logs or screenshots.
-- CI tests validation and mocked lifecycle behavior. No real two-server handshake or clean-VPS integration test has been completed yet.
+- CI tests validation, mocked lifecycle behavior, and handshake-state classification. No real two-server handshake or clean-VPS integration test has been completed yet.
