@@ -135,5 +135,56 @@ class WireGuardRuntimeTests(unittest.TestCase):
             required.assert_not_called()
 
 
+
+    def test_status_distinguishes_recent_peer_handshake_from_interface_up(self):
+        import time
+        handshake = int(time.time()) - 30
+        peer_row = "\t".join([
+            "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+            "(none)", "198.51.100.2:51820", "192.168.50.0/24",
+            str(handshake), "4096", "8192", "25",
+        ])
+        dump = "\t".join(["private", "public", "51820", "off"]) + "\n" + peer_row + "\n"
+        with patch.object(runtime, "_require_tools"), patch.object(
+            runtime, "_interface_exists", return_value=True
+        ), patch.object(runtime, "_run", return_value=Mock(returncode=0, stdout=dump, stderr="")):
+            status = runtime.tunnel_status("mx123")
+        self.assertEqual(status["status"], "up")
+        self.assertEqual(status["peer_state"], "connected")
+        self.assertEqual(status["peers"][0]["handshake_state"], "recent")
+        self.assertLessEqual(status["peers"][0]["handshake_age_seconds"], 180)
+        self.assertEqual(status["peers"][0]["rx_bytes"], 4096)
+        self.assertEqual(status["peers"][0]["tx_bytes"], 8192)
+
+    def test_status_marks_old_handshake_stale(self):
+        import time
+        handshake = int(time.time()) - 600
+        peer_row = "\t".join([
+            "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+            "(none)", "198.51.100.2:51820", "192.168.50.0/24",
+            str(handshake), "0", "0", "25",
+        ])
+        dump = "\t".join(["private", "public", "51820", "off"]) + "\n" + peer_row + "\n"
+        with patch.object(runtime, "_require_tools"), patch.object(
+            runtime, "_interface_exists", return_value=True
+        ), patch.object(runtime, "_run", return_value=Mock(returncode=0, stdout=dump, stderr="")):
+            status = runtime.tunnel_status("mx123")
+        self.assertEqual(status["status"], "up")
+        self.assertEqual(status["peer_state"], "stale")
+        self.assertEqual(status["peers"][0]["handshake_state"], "stale")
+
+    def test_status_marks_peer_waiting_when_no_handshake_exists(self):
+        peer_row = "\t".join([
+            "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+            "(none)", "(none)", "192.168.50.0/24", "0", "0", "0", "25",
+        ])
+        dump = "\t".join(["private", "public", "51820", "off"]) + "\n" + peer_row + "\n"
+        with patch.object(runtime, "_require_tools"), patch.object(
+            runtime, "_interface_exists", return_value=True
+        ), patch.object(runtime, "_run", return_value=Mock(returncode=0, stdout=dump, stderr="")):
+            status = runtime.tunnel_status("mx123")
+        self.assertEqual(status["peer_state"], "waiting_for_handshake")
+        self.assertEqual(status["peers"][0]["handshake_age_seconds"], None)
+
 if __name__ == "__main__":
     unittest.main()
