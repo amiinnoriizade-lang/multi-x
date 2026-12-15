@@ -408,5 +408,20 @@ class PanelTests(unittest.TestCase):
         denied = self.client.get(f"/api/sales/customers/{customer['id']}/orders")
         self.assertEqual(denied.status_code, 401)
 
+    def test_manual_receipt_rejection_records_admin_identity(self):
+        customer = sales_engine.upsert_customer(app.DB_PATH, "review-reject-customer", "reviewreject", "Review Reject")
+        plan = sales_engine.create_plan(app.DB_PATH, "Reject review plan", 7, None, 1000, "IRR")
+        order = sales_engine.create_order(
+            app.DB_PATH, customer["id"], plan["id"], "card_transfer")
+        sales_engine.attach_receipt(
+            app.DB_PATH, order["id"], "/private/reject-review.png", "9" * 64)
+        response = self.client.post(
+            f"/api/sales/orders/{order['id']}/reject", headers=self.headers())
+        self.assertEqual(response.status_code, 200, response.text)
+        row = next(x for x in sales_engine.list_orders(app.DB_PATH) if x["id"] == order["id"])
+        self.assertEqual(row["review_decision"], "rejected")
+        self.assertTrue(row["reviewed_by"])
+        self.assertEqual(row["status"], "rejected")
+
 if __name__ == "__main__":
     unittest.main()
