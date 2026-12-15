@@ -3,6 +3,8 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALLER="$ROOT/install.sh"
 
+grep -Fq 'check_l2tp_subnet_is_free' "$INSTALLER"
+grep -Fq '192.168.42.0/24' "$INSTALLER"
 grep -Fq 'check_firewall_is_clean' "$INSTALLER"
 grep -Fq 'iptables-save' "$INSTALLER"
 grep -Fq 'nft list ruleset' "$INSTALLER"
