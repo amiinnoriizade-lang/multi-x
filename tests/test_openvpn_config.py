@@ -64,6 +64,27 @@ class OpenVPNConfigSmokeTests(unittest.TestCase):
                          "-extfile", str(ext))
         self.run_command("openvpn", "--genkey", "secret", str(ta_key))
 
+    def test_installer_client_profile_is_accepted_by_openvpn(self):
+        installer = (ROOT / "install.sh").read_text(encoding="utf-8")
+        match = re.search(
+            r'cat <<EOF\n(client\n.*?)\nEOF\n\s+cat "\$OPENVPN_DIR/ca\.crt"',
+            installer, re.DOTALL,
+        )
+        self.assertIsNotNone(match, "client profile heredoc not found in installer")
+        profile = match.group(1).replace("$DOMAIN", "vpn.example.test")
+        profile += "\n" + (self.config_dir / "ca.crt").read_text(encoding="utf-8")
+        profile += "</ca>\n<tls-crypt>\n"
+        profile += (self.config_dir / "ta.key").read_text(encoding="utf-8")
+        profile += "</tls-crypt>\n"
+        profile_path = self.config_dir / "client.ovpn"
+        profile_path.write_text(profile, encoding="utf-8")
+        checked = subprocess.run(
+            ["openvpn", "--config", str(profile_path), "--show-ciphers"],
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertIn("AES-256-GCM", checked.stdout + checked.stderr)
+
     def test_installer_server_configuration_is_accepted_by_openvpn(self):
         installer = (ROOT / "install.sh").read_text(encoding="utf-8")
         match = re.search(
