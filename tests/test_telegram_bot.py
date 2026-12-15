@@ -111,6 +111,27 @@ class TelegramRenewalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("متعلق", query.edited_text)
 
 
+
+    async def test_admin_reject_command_requires_authorization_and_records_reason(self):
+        order = sales_engine.create_order(
+            self.db, self.customer["id"], self.plan["id"], "card_transfer")
+        sales_engine.attach_receipt(
+            self.db, order["id"], "/private/admin-reject.png", "d" * 64)
+        denied = FakeUpdate(999999)
+        with patch.object(telegram_bot, "ADMIN_IDS", {701234}):
+            await telegram_bot.reject_order_command(
+                denied, type("Context", (), {"args": [str(order["id"]), "unauthorized", "reason"]})())
+            self.assertIn("دسترسی مدیر", denied.message.text)
+            manager = FakeUpdate(701234)
+            await telegram_bot.reject_order_command(
+                manager, type("Context", (), {"args": [str(order["id"]), "مبلغ", "رسید", "مغایر", "است"]})())
+        self.assertIn("رد شد", manager.message.text)
+        row = next(x for x in sales_engine.list_orders(self.db) if x["id"] == order["id"])
+        self.assertEqual(row["status"], "rejected")
+        self.assertEqual(row["reviewed_by"], "701234")
+        self.assertEqual(row["review_note"], "مبلغ رسید مغایر است")
+
+
     async def test_myorders_shows_customer_renewal_history(self):
         renewal = sales_engine.create_order(
             self.db, self.customer["id"], self.plan["id"], "card_transfer",
