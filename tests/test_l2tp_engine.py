@@ -299,6 +299,22 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["disconnect_quota"])
         kill.assert_called_once()
 
+    def test_zero_expiry_timestamp_is_treated_as_expired(self):
+        create_account(self.db, self.chap, "x" * 40, "zero_expiry_user")
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET expires_at=0 WHERE username='zero_expiry_user'")
+        with self.assertRaisesRegex(L2TPError, "expired"):
+            session_up(self.db, str(self.online), "zero_expiry_user", "ppp47",
+                       sysfs_dir=str(Path(self.tmp.name) / "sys"),
+                       pid_dir=str(Path(self.tmp.name) / "no-pids"),
+                       proc_dir=str(Path(self.tmp.name) / "no-proc"))
+        with __import__("sqlite3").connect(self.db) as conn:
+            conn.execute("UPDATE vpn_accounts SET enabled=1 WHERE username='zero_expiry_user'")
+        result = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+            sysfs_dir=str(Path(self.tmp.name) / "sys"), now=1)
+        self.assertEqual(result["disabled_accounts"], ["zero_expiry_user"])
+        self.assertFalse(list_accounts(self.db)[0]["enabled"])
+
     def test_expired_account_is_disabled_and_active_session_terminated(self):
         create_account(self.db, self.chap, "x" * 40, "expired_user")
         iface = Path(self.tmp.name) / "sys" / "ppp21" / "statistics"
