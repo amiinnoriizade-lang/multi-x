@@ -262,13 +262,13 @@ EOF
 openssl x509 -req -in "$OPENVPN_DIR/server.csr" -CA "$OPENVPN_DIR/ca.crt" \
   -CAkey "$OPENVPN_DIR/ca.key" -CAcreateserial -out "$OPENVPN_DIR/server.crt" \
   -days 3650 -sha256 -extfile "$OPENVPN_DIR/server.ext"
-chown root:root "$OPENVPN_DIR/ca.key"
-chmod 0600 "$OPENVPN_DIR/ca.key"
+chown root:root "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.key"
+chmod 0600 "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.key"
 rm -f "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
 openvpn --genkey secret "$OPENVPN_DIR/ta.key"
 chown root:multix-openvpn "$OPENVPN_DIR" "$OPENVPN_DIR"/*
 chmod 0750 "$OPENVPN_DIR"
-chmod 0640 "$OPENVPN_DIR/ca.crt" "$OPENVPN_DIR/server.crt" "$OPENVPN_DIR/server.key" "$OPENVPN_DIR/ta.key"
+chmod 0640 "$OPENVPN_DIR/ca.crt" "$OPENVPN_DIR/server.crt" "$OPENVPN_DIR/ta.key"
 cat > "$OPENVPN_DIR/server.conf" <<EOF
 port 1194
 proto udp4
