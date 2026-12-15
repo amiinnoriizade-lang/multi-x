@@ -227,7 +227,7 @@ def delete_account(db_path, chap_path, username):
         if not row:
             raise L2TPError("Account not found")
         _replace_managed_entry(chap_path, username, None)
-        c.execute("DELETE FROM vpn_sessions WHERE username=?", (username,))
+        # Keep session history while the PPP down-hook finalizes traffic counters.
         c.execute("DELETE FROM vpn_accounts WHERE username=?", (username,))
     return {"deleted": True, "username": username}
 
@@ -255,22 +255,45 @@ def online_accounts(online_dir):
             continue
     return result
 
-def disconnect_user(online_dir, username, pid_dir="/run", proc_dir="/proc"):
-    """Terminate only PPPD processes mapped to this username by MULTI-X online hook data."""
+def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc"):
+    """Return a PID only when its proc cmdline identifies the expected xl2tpd pppd."""
+    if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+        return None
+    try:
+        pid = int((Path(pid_dir) / (iface + ".pid")).read_text().strip())
+        raw = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
+        argv = [part.decode(errors="ignore") for part in raw.split(b"\\x00") if part]
+        if not argv or Path(argv[0]).name != "pppd" or "options.xl2tpd" not in argv:
+            return None
+        return pid
+    except (OSError, ValueError, ProcessLookupError):
+        return None
+
+
+def disconnect_user(online_dir, username, pid_dir="/run", proc_dir="/proc", db_path=None):
+    """Terminate matching MULTI-X PPP sessions, using DB sessions if marker is missing."""
     import signal
+    interfaces = {
+        item["iface"] for item in online_accounts(online_dir)
+        if item.get("username") == username and re.fullmatch(r"ppp[0-9]+", item.get("iface", ""))
+    }
+    if db_path:
+        with connect(db_path) as c:
+            rows = c.execute(
+                "SELECT iface FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                (username,)
+            ).fetchall()
+        interfaces.update(row["iface"] for row in rows
+                          if re.fullmatch(r"ppp[0-9]+", row["iface"] or ""))
     stopped = []
-    for item in online_accounts(online_dir):
-        if item["username"] != username:
+    for iface in sorted(interfaces):
+        pid = _pppd_pid_for_iface(iface, pid_dir, proc_dir)
+        if pid is None:
             continue
-        pid_file = Path(pid_dir) / (item["iface"] + ".pid")
         try:
-            pid = int(pid_file.read_text().strip())
-            cmdline = (Path(proc_dir) / str(pid) / "cmdline").read_bytes().replace(b"\x00", b" ").decode(errors="ignore")
-            if "pppd" not in cmdline or "options.xl2tpd" not in cmdline:
-                continue
             os.kill(pid, signal.SIGTERM)
-            stopped.append(item["iface"])
-        except (OSError, ValueError, ProcessLookupError):
+            stopped.append(iface)
+        except (OSError, ProcessLookupError):
             continue
     return stopped
 
@@ -287,19 +310,15 @@ def _iface_counters(iface, sysfs_dir="/sys/class/net"):
 
 
 def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc"):
-    """Terminate the pppd process for a rejected session, after verifying its executable."""
+    """Terminate the verified pppd process for a rejected session."""
     import signal
-    if not re.fullmatch(r"ppp[0-9]+", iface or ""):
+    pid = _pppd_pid_for_iface(iface, pid_dir, proc_dir)
+    if pid is None:
         return False
     try:
-        pid = int((Path(pid_dir) / (iface + ".pid")).read_text().strip())
-        cmdline = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
-        args = cmdline.replace(b"\x00", b" ").decode(errors="ignore")
-        if "pppd" not in args or "options.xl2tpd" not in args:
-            return False
         os.kill(pid, signal.SIGTERM)
         return True
-    except (OSError, ValueError, ProcessLookupError):
+    except (OSError, ProcessLookupError):
         return False
 
 
@@ -428,7 +447,7 @@ def poll_accounting(db_path, chap_path, online_dir, secret, sysfs_dir="/sys/clas
         exhausted = bool(account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"])
         if expired or exhausted:
             set_enabled(db_path, chap_path, secret, account["username"], False)
-            disconnect_user(online_dir, account["username"], pid_dir=pid_dir, proc_dir=proc_dir)
+            disconnect_user(online_dir, account["username"], pid_dir=pid_dir, proc_dir=proc_dir, db_path=db_path)
             disabled.append(account["username"])
     return {"counter_updates": updates, "disabled_accounts": disabled}
 
