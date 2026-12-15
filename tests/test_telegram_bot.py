@@ -111,5 +111,20 @@ class TelegramRenewalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("متعلق", query.edited_text)
 
 
+    async def test_myorders_shows_customer_renewal_history(self):
+        renewal = sales_engine.create_order(
+            self.db, self.customer["id"], self.plan["id"], "card_transfer",
+            renew_username="telegram-owned-vpn")
+        sales_engine.attach_receipt(
+            self.db, renewal["id"], "/private/telegram-receipt.png", "a" * 64)
+        update = FakeUpdate(701234)
+        context = type("Context", (), {"user_data": {}})()
+        await telegram_bot.my_orders(update, context)
+        self.assertIn(f"#{renewal['id']}", update.message.text)
+        self.assertIn("تمدید telegram-owned-vpn", update.message.text)
+        self.assertIn("در انتظار بررسی رسید", update.message.text)
+        self.assertIn("کارت‌به‌کارت", update.message.text)
+        self.assertNotIn("/private/", update.message.text)
+
 if __name__ == "__main__":
     unittest.main()
