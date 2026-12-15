@@ -466,10 +466,10 @@ def _iface_counters(iface, sysfs_dir="/sys/class/net"):
         return None
 
 
-def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc"):
-    """Terminate the verified pppd process for a rejected session."""
+def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc", candidate_pid=None):
+    """Terminate only a verified pppd process for a rejected session."""
     import signal
-    pid = _pppd_pid_for_iface(iface, pid_dir, proc_dir)
+    pid = _pppd_pid_for_iface(iface, pid_dir, proc_dir, candidate_pid)
     if pid is None:
         return False
     try:
@@ -482,7 +482,7 @@ def _terminate_pppd_iface(iface, pid_dir="/run", proc_dir="/proc"):
 def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=None,
                sysfs_dir="/sys/class/net", pid_dir="/run", proc_dir="/proc", pppd_pid=None):
     if not USERNAME_RE.fullmatch(username or ""):
-        _terminate_pppd_iface(iface, pid_dir, proc_dir)
+        _terminate_pppd_iface(iface, pid_dir, proc_dir, pppd_pid)
         raise L2TPError("Invalid PPP peer name")
     counters = _iface_counters(iface, sysfs_dir) or (0, 0)
     now = int(time.time())
