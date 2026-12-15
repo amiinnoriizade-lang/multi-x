@@ -35,6 +35,30 @@ class AccountingHookTests(unittest.TestCase):
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
                                    "client-two", "ppp5", "192.0.2.5", pppd_pid=None)
 
+    def test_up_hook_uses_verified_pid_file_not_wrapper_ppid(self):
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4321) as pid_lookup, \
+             patch.object(accounting.l2tp_engine, "session_up") as up, \
+             patch.object(accounting.l2tp_engine, "init_schema"), \
+             patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp44",
+                                     "MULTIX_PPPD_PID": "9999"}, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", "up"]):
+            accounting.main()
+        pid_lookup.assert_called_once_with("ppp44")
+        up.assert_called_once_with(accounting.DB, accounting.ONLINE, "client", "ppp44", "",
+                                   pppd_pid=4321)
+
+    def test_down_hook_uses_verified_pid_file_not_wrapper_ppid(self):
+        with patch.object(accounting.l2tp_engine, "_pppd_pid_for_iface", return_value=4322) as pid_lookup, \
+             patch.object(accounting.l2tp_engine, "session_down") as down, \
+             patch.object(accounting.l2tp_engine, "init_schema"), \
+             patch.dict(os.environ, {"PEERNAME": "client", "IFNAME": "ppp45",
+                                     "MULTIX_PPPD_PID": "9999"}, clear=True), \
+             patch.object(sys, "argv", ["accounting.py", "down"]):
+            accounting.main()
+        pid_lookup.assert_called_once_with("ppp45")
+        down.assert_called_once_with(accounting.DB, accounting.ONLINE, "ppp45",
+                                     username="client", pppd_pid=4322)
+
     def test_up_hook_terminates_pppd_when_schema_initialization_fails(self):
         with patch.object(accounting.l2tp_engine, "init_schema",
                           side_effect=RuntimeError("database unavailable")), \
