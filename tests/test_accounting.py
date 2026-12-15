@@ -42,8 +42,10 @@ class AccountingHookTests(unittest.TestCase):
         terminate.assert_called_once_with("ppp11")
 
     def test_up_hook_rejects_missing_authenticated_peer(self):
-        with self.assertRaisesRegex(SystemExit, "authenticated peer name"):
-            self.run_action("up", {"PPP_IFACE": "ppp6", "PPP_REMOTE": "192.0.2.6"})
+        with patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate:
+            with self.assertRaisesRegex(SystemExit, "authenticated peer name"):
+                self.run_action("up", {"PPP_IFACE": "ppp6", "PPP_REMOTE": "192.0.2.6"})
+        terminate.assert_called_once_with("ppp6")
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
