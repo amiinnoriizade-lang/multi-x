@@ -112,6 +112,7 @@ def validate_tunnel(data):
         "peer_public_key": public_key,
         "local_address": str(local),
         "peer_address": str(peer),
+        "peer_ip": str(peer.ip),
         "allowed_ips": routes,
         "listen_port": listen_port,
         "persistent_keepalive": keepalive,
@@ -128,7 +129,7 @@ def render_config(data, private_key):
         raise WireGuardError("Local private key is invalid") from None
     if len(raw) != 32:
         raise WireGuardError("Local private key must decode to exactly 32 bytes")
-    allowed = ", ".join(config["allowed_ips"] + [config["peer_address"] + ("/128" if ":" in config["peer_address"] else "/32")])
+    allowed = ", ".join(config["allowed_ips"] + [config["peer_ip"] + ("/128" if ":" in config["peer_ip"] else "/32")])
     return (
         "[Interface]\n"
         f"Address = {config['local_address']}\n"
