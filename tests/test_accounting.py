@@ -26,14 +26,14 @@ class AccountingHookTests(unittest.TestCase):
             "PEERNAME": "client one", "PPP_IFACE": "ppp4", "PPP_REMOTE": "192.0.2.4"
         })
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
-                                   "client one", "ppp4", "192.0.2.4")
+                                   "client one", "ppp4", "192.0.2.4", pppd_pid=None)
 
     def test_up_hook_falls_back_to_native_pppd_variables(self):
         _, up, _ = self.run_action("up", {
             "PEERNAME": "client-two", "IFNAME": "ppp5", "IPREMOTE": "192.0.2.5"
         })
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
-                                   "client-two", "ppp5", "192.0.2.5")
+                                   "client-two", "ppp5", "192.0.2.5", pppd_pid=None)
 
     def test_up_hook_terminates_pppd_when_schema_initialization_fails(self):
         with patch.object(accounting.l2tp_engine, "init_schema",
@@ -53,12 +53,12 @@ class AccountingHookTests(unittest.TestCase):
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
-        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7", username=None)
+        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7", username=None, pppd_pid=None)
 
     def test_down_hook_passes_authenticated_peer_identity(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp8", "PEERNAME": "client eight"})
         down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3',
-                                     accounting.ONLINE, "ppp8", username="client eight")
+                                     accounting.ONLINE, "ppp8", username="client eight", pppd_pid=None)
 
     def test_installed_ppp_hook_wrappers_run_full_accounting_lifecycle(self):
         root = Path(__file__).resolve().parents[1]
