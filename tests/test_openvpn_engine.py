@@ -206,6 +206,19 @@ class OpenVPNEngineTests(unittest.TestCase):
         self.assertEqual(result["disconnected_accounts"], ["client1"])
         kill.assert_called_once_with("/run/fake.sock", "client1")
 
+    def test_recovery_samples_final_status_and_closes_previous_sessions(self):
+        self.create()
+        ov.session_connect(self.db, "client1", "198.51.100.10", 40001, now=10)
+        self.write_status([("client1", "198.51.100.10:40001", 100, 200)])
+        ov.recover_sessions(self.db, str(self.status), "/run/fake.sock", now=50)
+        self.assertEqual(ov.list_accounts(self.db)[0]["used_bytes"], 300)
+        with ov.connect(self.db) as c:
+            ended = c.execute("SELECT ended_at FROM openvpn_sessions").fetchone()[0]
+        self.assertEqual(ended, 50)
+        self.assertFalse(ov.session_connect(
+            self.db, "client1", "198.51.100.10", 40001, now=51
+        )["already_connected"])
+
     def test_stale_sessions_are_closed_after_status_grace(self):
         self.create()
         ov.session_connect(self.db, "client1", "198.51.100.10", 40001, now=10)
