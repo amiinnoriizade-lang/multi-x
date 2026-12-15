@@ -371,20 +371,38 @@ def online_accounts(online_dir):
             continue
     return result
 
-def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc"):
-    """Return a PID only when its proc cmdline identifies the expected xl2tpd pppd."""
+def _pppd_pid_for_iface(iface, pid_dir="/run", proc_dir="/proc", candidate_pid=None):
+    """Return only a PID whose live command line identifies this xl2tpd pppd."""
     if not re.fullmatch(r"ppp[0-9]+", iface or ""):
         return None
-    try:
-        pid = int((Path(pid_dir) / (iface + ".pid")).read_text().strip())
-        raw = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
-        argv = [part.decode(errors="ignore") for part in raw.split(b"\x00") if part]
-        if not argv or Path(argv[0]).name != "pppd" or not any(Path(arg).name == "options.xl2tpd" for arg in argv):
-            return None
-        return pid
-    except (OSError, ValueError, ProcessLookupError):
-        return None
 
+    def verified(pid):
+        try:
+            pid = int(pid)
+            if pid <= 1:
+                return None
+            raw = (Path(proc_dir) / str(pid) / "cmdline").read_bytes()
+            argv = [part.decode(errors="ignore") for part in raw.split(b"\x00") if part]
+            if (not argv or Path(argv[0]).name != "pppd"
+                    or not any(Path(arg).name == "options.xl2tpd" for arg in argv)):
+                return None
+            return pid
+        except (OSError, TypeError, ValueError, ProcessLookupError):
+            return None
+
+    # pppd exports PPPD_PID to its hook scripts. Prefer the interface PID file,
+    # but accept the hook-provided PID when the file is temporarily unavailable.
+    try:
+        file_pid = (Path(pid_dir) / (iface + ".pid")).read_text().strip()
+    except OSError:
+        file_pid = None
+    for candidate in (file_pid, candidate_pid):
+        if candidate is None:
+            continue
+        pid = verified(candidate)
+        if pid is not None:
+            return pid
+    return None
 
 
 def active_sessions(db_path, sysfs_dir="/sys/class/net"):
