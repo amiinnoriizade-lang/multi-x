@@ -8,7 +8,7 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 - Generates the local private key with wg genkey; the private key is written only to /etc/multi-x/wireguard/<interface>.conf, mode 0600.
 - Returns the local public key once so it can be entered on the remote server.
 - Accepts the remote public key, endpoint, tunnel addresses and explicit remote LAN routes.
-- Starts the interface using argument-list subprocess calls (no shell).
+- Starts and enables a dedicated systemd unit; tunnels return automatically after reboot.
 - Reports interface state, peer handshake timestamp and byte counters.
 - Deletes the interface and its local configuration on administrator request.
 
@@ -26,7 +26,7 @@ MULTI-X now has an initial, single-interface WireGuard lifecycle managed by the 
 
 - Default routes (0.0.0.0/0 and ::/0) are rejected. Only explicit routes are accepted; routes overlapping the tunnel transport subnet are rejected.
 - The module currently creates one peer per interface. Multi-peer editing, peer rotation, route/firewall policy management, NAT, and automatic LAN forwarding are not implemented.
-- Interface deletion removes its config and stops the interface. Back up configuration securely before deleting.
+- Interface deletion disables its systemd unit, removes its config and stops the interface. Back up configuration securely before deleting.
 - The installer loads the WireGuard kernel module and installs wireguard-tools; it does not automatically open provider firewall ports.
 - Do not expose private keys in support logs or screenshots.
 - CI tests validation and mocked lifecycle behavior. No real two-server handshake or clean-VPS integration test has been completed yet.
