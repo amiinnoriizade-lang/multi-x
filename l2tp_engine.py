@@ -206,6 +206,9 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
         c.execute("BEGIN IMMEDIATE")
         if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
             raise L2TPError("Username already exists")
+        if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                     (username,)).fetchone():
+            raise L2TPError("A previous session for this username is still disconnecting; retry after it ends")
         existing = [x for x in _read_lines(chap_path)
                     if x.strip() and not x.lstrip().startswith("#") and _entry_username(x) == username]
         if existing:
