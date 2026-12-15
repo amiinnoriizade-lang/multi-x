@@ -10,7 +10,7 @@ service(){ systemctl is-active --quiet "$1" && pass "service $1 is active" || fa
 file(){ [[ -s "$1" ]] && pass "file $1 exists" || fail "file $1 is missing or empty"; }
 port(){ ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$1$" && pass "UDP/$1 is listening" || fail "UDP/$1 is not listening"; }
 
-echo "MULTI-X L2TP/IPsec diagnostic (does not reveal credentials)"
+echo "MULTI-X VPN diagnostic (does not reveal credentials)"
 for svc in strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-openvpn multi-x-openvpn-accounting; do service "$svc"; done
 for path in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf \
             /etc/ppp/options.xl2tpd /etc/ppp/chap-secrets \
@@ -18,6 +18,21 @@ for path in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf \
             /etc/multi-x/openvpn/server.conf /etc/multi-x/openvpn/ca.crt \
             /etc/multi-x/openvpn/server.crt /etc/multi-x/openvpn/server.key \
             /etc/multi-x/openvpn/ta.key /etc/multi-x/openvpn/client-template.ovpn; do file "$path"; done
+
+for hook in /opt/multi-x/scripts/multix-openvpn-auth /opt/multi-x/scripts/multix-openvpn-connect /opt/multi-x/scripts/multix-openvpn-disconnect; do
+  [[ -x "$hook" ]] && pass "OpenVPN hook $hook is executable" || fail "OpenVPN hook $hook is missing or not executable"
+done
+
+if [[ -S /run/multi-x/openvpn/mgmt.sock ]]; then
+  pass "OpenVPN management socket exists"
+else
+  warn "OpenVPN management socket is not present"
+fi
+if [[ -c /dev/net/tun ]]; then
+  pass "TUN device is available"
+else
+  fail "TUN device /dev/net/tun is unavailable"
+fi
 
 if [[ -x /etc/ppp/ip-up.d/99-multix && -x /etc/ppp/ip-down.d/99-multix ]]; then
   pass "PPP up/down hooks are executable"
