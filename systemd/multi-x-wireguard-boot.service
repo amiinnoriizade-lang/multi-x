@@ -1,0 +1,14 @@
+[Unit]
+Description=MULTI-X restore saved WireGuard site-to-site tunnels
+After=network-online.target systemd-modules-load.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/multi-x
+ExecStart=/usr/bin/python3 /opt/multi-x/wireguard_boot.py
+RemainAfterExit=yes
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
