@@ -43,7 +43,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         auth_file = Path(self.tmp.name) / "credentials"
         auth_file.write_text("client1\nsecret\n", encoding="utf-8")
         env = os.environ.copy()
-        env["MULTIX_DB"] = self.db
+        env["MULTIX_OPENVPN_DB"] = self.db
         auth = subprocess.run(
             [__import__("sys").executable, str(root / "scripts/multix-openvpn-auth"), str(auth_file)],
             env=env, capture_output=True, text=True,
@@ -79,7 +79,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         auth_file.write_text("client1\nwrong\n", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(root / "scripts/multix-openvpn-auth"), str(auth_file)],
-            env={**os.environ, "MULTIX_DB": self.db}, capture_output=True, text=True,
+            env={**os.environ, "MULTIX_OPENVPN_DB": self.db}, capture_output=True, text=True,
         )
         self.assertNotEqual(result.returncode, 0)
 
