@@ -124,8 +124,8 @@ def validate_tunnel(data):
         if source.overlaps(local.network):
             raise WireGuardError("Client source subnet must not overlap the tunnel subnet")
         suffix = int(interface[2:])
-        route_table = 30000 + suffix
-        route_priority = 30000 + suffix
+        route_table = 200000 + suffix
+        route_priority = 200000 + suffix
         source_subnet = str(source)
     return {
         "interface": interface,
