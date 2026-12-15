@@ -346,6 +346,7 @@ class PanelTests(unittest.TestCase):
         plan = sales_engine.create_plan(app.DB_PATH, "Renewal plan", 30, 2_000_000_000, 250000, "IRR")
         original = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "gateway")
         sales_engine.mark_gateway_paid(app.DB_PATH, original["id"], "test", "renewal-original-paid", True)
+        sales_engine.claim_fulfillment(app.DB_PATH, original["id"])
         username = "existing-renewal-account"
         l2tp_engine.create_account(app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
             username, int(__import__("time").time()) + 86400, 1_000_000_000, "original-password")
@@ -376,6 +377,7 @@ class PanelTests(unittest.TestCase):
         plan = sales_engine.create_plan(app.DB_PATH, "Ownership plan", 30, None, 1000, "IRR")
         original = sales_engine.create_order(app.DB_PATH, first["id"], plan["id"], "gateway")
         sales_engine.mark_gateway_paid(app.DB_PATH, original["id"], "test", "owner-original-paid", True)
+        sales_engine.claim_fulfillment(app.DB_PATH, original["id"])
         l2tp_engine.create_account(app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
             "private-owner-account", int(__import__("time").time()) + 86400, None, "owner-password")
         sales_engine.mark_fulfilled(app.DB_PATH, original["id"], "private-owner-account")
