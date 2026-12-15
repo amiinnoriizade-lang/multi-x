@@ -303,7 +303,7 @@ class L2TPEngineTests(unittest.TestCase):
         (proc_dir / "9877").mkdir(parents=True)
         (pid_dir / "ppp30.pid").write_text("9877")
         (proc_dir / "9877" / "cmdline").write_bytes(
-            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+            b"pppd\x00file\x00options.xl2tpd\x00"
         )
         from unittest.mock import patch
         missing_db = str(Path(self.tmp.name) / "missing-dir" / "db.sqlite")
@@ -327,7 +327,7 @@ class L2TPEngineTests(unittest.TestCase):
         pid_dir.mkdir()
         (proc_dir / "9876").mkdir(parents=True)
         (pid_dir / "ppp10.pid").write_text("9876")
-        (proc_dir / "9876" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        (proc_dir / "9876" / "cmdline").write_bytes(b"pppd\x00file\x00options.xl2tpd\x00")
         from unittest.mock import patch
         with patch("l2tp_engine.os.kill") as kill:
             with self.assertRaises(FileExistsError):
@@ -346,12 +346,12 @@ class L2TPEngineTests(unittest.TestCase):
         (proc_dir / "4321").mkdir(parents=True)
         (pid_dir / "ppp9.pid").write_text("4321")
         cmdline = proc_dir / "4321" / "cmdline"
-        cmdline.write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        cmdline.write_bytes(b"pppd\x00file\x00options.xl2tpd\x00")
         from unittest.mock import patch
         with patch("l2tp_engine.os.kill") as kill:
             self.assertTrue(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
             kill.assert_called_once()
-        cmdline.write_bytes(b"not-pppd\\x00")
+        cmdline.write_bytes(b"not-pppd\x00")
         with patch("l2tp_engine.os.kill") as kill:
             self.assertFalse(_terminate_pppd_iface("ppp9", str(pid_dir), str(proc_dir)))
             kill.assert_not_called()
@@ -381,7 +381,7 @@ class L2TPEngineTests(unittest.TestCase):
         (pid_dir / "ppp49.pid").write_text("55449")
         (proc_dir / "55449").mkdir()
         (proc_dir / "55449" / "cmdline").write_bytes(
-            b"pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+            b"pppd\x00file\x00/etc/ppp/options.xl2tpd\x00"
         )
         with patch.object(l2tp_engine.os, "kill") as kill:
             second = poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
@@ -404,7 +404,7 @@ class L2TPEngineTests(unittest.TestCase):
         pid_dir.mkdir()
         (pid_dir / "ppp20.pid").write_text("54321")
         (proc_dir / "54321").mkdir(parents=True)
-        (proc_dir / "54321" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        (proc_dir / "54321" / "cmdline").write_bytes(b"pppd\x00file\x00options.xl2tpd\x00")
 
         from unittest.mock import patch
         with patch("l2tp_engine.os.kill") as kill:
@@ -443,7 +443,7 @@ class L2TPEngineTests(unittest.TestCase):
         pid_dir.mkdir()
         (pid_dir / "ppp21.pid").write_text("54322")
         (proc_dir / "54322").mkdir(parents=True)
-        (proc_dir / "54322" / "cmdline").write_bytes(b"pppd\\x00file\\x00options.xl2tpd\\x00")
+        (proc_dir / "54322" / "cmdline").write_bytes(b"pppd\x00file\x00options.xl2tpd\x00")
         with __import__("sqlite3").connect(self.db) as conn:
             conn.execute("UPDATE vpn_accounts SET expires_at=1 WHERE username='expired_user'")
 
@@ -467,7 +467,7 @@ class L2TPEngineTests(unittest.TestCase):
         (pid_dir / "ppp41.pid").write_text("55441")
         (proc_dir / "55441").mkdir(parents=True)
         (proc_dir / "55441" / "cmdline").write_bytes(
-            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+            b"pppd\x00file\x00options.xl2tpd\x00"
         )
 
         from unittest.mock import patch
@@ -514,7 +514,7 @@ class L2TPEngineTests(unittest.TestCase):
         (pid_dir / "ppp42.pid").write_text("55442")
         (proc_dir / "55442").mkdir(parents=True)
         (proc_dir / "55442" / "cmdline").write_bytes(
-            b"pppd\\x00file\\x00/etc/ppp/options.xl2tpd\\x00"
+            b"pppd\x00file\x00/etc/ppp/options.xl2tpd\x00"
         )
         from unittest.mock import patch
         with patch("l2tp_engine.os.kill") as kill:
