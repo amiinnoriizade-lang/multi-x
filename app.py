@@ -687,7 +687,7 @@ def sales_order_approve(order_id: int, request: Request):
         if not order:
             raise HTTPException(status_code=404, detail="Order not found")
         if order["payment_method"] == "card_transfer":
-            sales_engine.approve_manual(DB_PATH, order_id)
+            sales_engine.approve_manual(DB_PATH, order_id, reviewer=current_admin(request))
         result = privileged_client.request("fulfill", order_id=order_id)
     except sales_engine.SalesError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -702,7 +702,7 @@ def sales_order_approve(order_id: int, request: Request):
 def sales_order_reject(order_id: int, request: Request):
     require_csrf(request)
     try:
-        result = sales_engine.reject_manual(DB_PATH, order_id)
+        result = sales_engine.reject_manual(DB_PATH, order_id, reviewer=current_admin(request))
     except sales_engine.SalesError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     audit(current_admin(request), "sales_order_rejected", str(order_id))
