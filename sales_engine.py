@@ -384,3 +384,23 @@ def customer_accounts(db_path, customer_id):
             JOIN vpn_accounts a ON a.username=f.vpn_username
             WHERE o.customer_id=? ORDER BY o.id DESC""", (customer_id,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def customer_orders(db_path, customer_id, limit=20):
+    """Return one customer's order and renewal history without payment secrets."""
+    with connect(db_path) as c:
+        customer = c.execute("SELECT id FROM customers WHERE id=?", (customer_id,)).fetchone()
+        if not customer:
+            raise SalesError("Customer not found")
+        rows = c.execute("""SELECT o.id,o.status,o.payment_method,o.amount_minor,o.currency,
+            o.created_at,o.updated_at,o.renew_username,o.vpn_username,
+            p.name AS plan_name,p.duration_days,p.quota_bytes,
+            r.submitted_at AS receipt_submitted_at
+            FROM orders o
+            JOIN plans p ON p.id=o.plan_id
+            LEFT JOIN payment_receipts r ON r.id=(
+                SELECT MAX(id) FROM payment_receipts WHERE order_id=o.id)
+            WHERE o.customer_id=?
+            ORDER BY o.id DESC LIMIT ?""",
+            (customer_id, max(1, min(int(limit), 100)))).fetchall()
+    return [dict(row) for row in rows]
