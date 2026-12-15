@@ -401,15 +401,30 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
     return {"status_available": status_available, "counter_updates": updates,
             "disabled_accounts": disabled, "disconnected_accounts": disconnected}
 
+def recover_sessions(db_path, status_path, management_socket, now=None):
+    """Finalize DB sessions left by a previous OpenVPN daemon instance."""
+    now = int(time.time()) if now is None else int(now)
+    if parse_status(status_path) is not None:
+        # Capture the final status snapshot before the service removes it.
+        poll_accounting(db_path, status_path, management_socket, now=now)
+    with connect(db_path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("""UPDATE openvpn_sessions SET ended_at=?,last_seen_at=?
+                     WHERE ended_at IS NULL""", (now, now))
+
+
 def main():
     import os
     import sys
-    if len(sys.argv) != 2 or sys.argv[1] not in {"poll"}:
-        raise SystemExit("usage: openvpn_engine.py poll")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"poll", "recover"}:
+        raise SystemExit("usage: openvpn_engine.py poll|recover")
     db = os.environ.get("MULTIX_OPENVPN_DB", "/var/lib/multi-x-openvpn/openvpn.sqlite3")
     status = os.environ.get("MULTIX_OPENVPN_STATUS", "/run/multi-x-openvpn/status.log")
     management = os.environ.get("MULTIX_OPENVPN_MANAGEMENT", "/run/multi-x-openvpn/mgmt.sock")
     init_schema(db)
+    if sys.argv[1] == "recover":
+        recover_sessions(db, status, management)
+        return
     last_warning = 0.0
     while True:
         result = poll_accounting(db, status, management)
