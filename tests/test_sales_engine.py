@@ -82,6 +82,10 @@ class SalesEngineTests(unittest.TestCase):
         self.assertEqual(summary["manual_review_queue"], 1)
         self.assertEqual(summary["payment_review_decisions"], {})
         self.assertEqual(sum(x["amount_minor"] for x in summary["collected_revenue"]), 500000)
+        self.assertEqual(len(summary["daily_collected_revenue_utc"]), 1)
+        self.assertEqual(summary["daily_collected_revenue_utc"][0]["amount_minor"], 500000)
+        self.assertEqual(summary["daily_collected_revenue_utc"][0]["currency"], "IRR")
+        self.assertIsNotNone(sales_engine.get_order(self.db, gateway_order["id"])["paid_at"])
         self.assertEqual(summary["customers"], 1)
 
     def test_gateway_requires_verified_and_event_is_idempotent(self):
