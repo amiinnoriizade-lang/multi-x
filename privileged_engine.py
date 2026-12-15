@@ -28,7 +28,7 @@ def dispatch(data):
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be boolean")
         result = l2tp_engine.set_enabled(DB, CHAP, SECRET, username, enabled)
-        disconnected = [] if enabled else l2tp_engine.disconnect_user(ONLINE, username)
+        disconnected = [] if enabled else l2tp_engine.disconnect_user(ONLINE, username, db_path=DB)
         return {"changed": result["changed"], "password": result["password"],
                 "disconnected_interfaces": disconnected}
     if action == "delete":
