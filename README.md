@@ -2,11 +2,11 @@
 
 [English](README.md) | [فارسی](README.fa.md)
 
-Standalone L2TP account management and VPN sales platform.
+Standalone L2TP/IPsec and OpenVPN account management and VPN sales platform.
 
 ## Current implementation status
 
-**Development status: web panel, L2TP account APIs, accounting hooks, sales/payment foundations, Telegram bot, and an initial installer exist. Production acceptance is NOT complete; clean-server and live VPN tests remain pending.**
+**Development status: web panel, L2TP account APIs, accounting hooks, sales/payment foundations, Telegram bot, and an initial installer exist. Production acceptance is NOT complete; clean-server and live L2TP/OpenVPN client tests remain pending.**
 
 The repository now contains an initial FastAPI application (app.py) with:
 - A responsive Persian RTL black-and-gold login/dashboard interface.
@@ -17,12 +17,13 @@ The repository now contains an initial FastAPI application (app.py) with:
 - L2TP account API and Persian management screen are present: create, list, renew, enable/disable, delete.
 - The account adapter writes only its requested CHAP entry and preserves unrelated lines; account passwords are shown once and only a verifier is stored in the MULTI-X database. Stock pppd/MS-CHAPv2 limits usernames to 255 UTF-8 bytes and passwords to 256 UTF-8 bytes; larger values are rejected to prevent silent truncation and authentication mismatches.
 - PPP up/down hook scripts and a systemd accounting worker are included. The worker samples per-interface sysfs byte counters every two seconds, stores per-session totals, and disables expired or exhausted accounts. Online state is derived from durable session records and live PPP interfaces; session history is retained when Linux reuses a `pppN` interface name, and disconnect logic can fall back to active database sessions if an online marker is missing.
+- The OpenVPN account engine now includes per-account username/password authentication (salted PBKDF2 verifiers), expiry, traffic quota, and a configurable 1-128 concurrent-session limit. OpenVPN connect/disconnect hooks reserve sessions, the status-v2 accounting worker samples traffic and disconnects disabled/expired/quota-exhausted users through the management socket, and the admin panel can download a shared client profile.
 - The privileged root engine is isolated behind a Unix socket; the web and bot services run as the unprivileged `multix` user.
 - Sales modules include customers, plans, orders, receipt storage, manual approval, ZarinPal request/verification, idempotent fulfillment claims, plan sale activation/pause controls, and a currency-separated collected-revenue summary. Manual receipt approval/rejection stores the reviewing admin, timestamp, and optional note in a durable review ledger; the pending receipt queue is reported separately. Receipt viewing is admin-only and confined to regular files inside the private receipt vault, with an explicit image media type. Rejection reasons are recorded from both the web panel and Telegram; Telegram rejection requires a configured manager ID. Verified payment timestamps are persisted, and the last 30 days of collections are grouped by UTC date, currency, and payment method. A gateway reconciliation report flags pending intents older than 15 minutes, paid gateway orders without a recorded event, and recorded events whose orders are not paid. An unverified browser failure redirect never marks an order failed; final state requires server-side provider verification. The admin panel exposes customer VPN status (online/offline, expiry, usage and active remote IPs) without returning password hashes. Telegram handlers include catalog, card/gateway selection, receipt submission, admin approval/rejection, order history, and `/myaccount` for a customer's own VPN status.
 - `install.sh` is an initial interactive Ubuntu 22.04/24.04 amd64 installer. It has syntax/CI coverage only; it has NOT been proven on a clean VPS.
 - After installation, run `sudo multi-x-l2tp-diagnose` to inspect IPsec/xl2tpd services, UDP listeners, PPP hooks, forwarding, and firewall rules. The report never prints passwords or the IPsec PSK.
 
-This remains an incomplete development build, not a finished or production-ready panel. Do not deploy it for customers until clean-VPS installation, browser workflows, real L2TP/IPsec connectivity, quota accuracy, payment callbacks, and security testing have passed.
+This remains an incomplete development build, not a finished or production-ready panel. Do not deploy it for customers until clean-VPS installation, browser workflows, real L2TP/IPsec and OpenVPN connectivity, concurrent-session limits, quota accuracy, payment callbacks, and security testing have passed.
 
 ## Project goals and implementation order
 
