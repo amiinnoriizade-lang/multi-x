@@ -128,7 +128,7 @@ def tunnel_status(interface):
     now = int(time.time())
     peers = []
     for row in rows[1:]:
-        fields = row.split("\\t")
+        fields = row.split("\t")
         if len(fields) >= 8:
             handshake = int(fields[4] or 0)
             age = max(0, now - handshake) if handshake else None
