@@ -9,6 +9,8 @@ grep -Fq 'nft list ruleset' "$INSTALLER"
 grep -Fq 'firewalld nftables' "$INSTALLER"
 grep -Fq 'getent ahostsv6 "$DOMAIN"' "$INSTALLER"
 grep -Fq 'Remove the AAAA record' "$INSTALLER"
+grep -Fq 'libstrongswan-standard-plugins' "$INSTALLER"
+grep -Fq 'multi-x-l2tp-diagnose' "$INSTALLER"
 
 # Credentials are printed to the interactive terminal only, never to the tee log.
 terminal_line="$(grep -nF 'exec >/dev/tty 2>&1' "$INSTALLER" | cut -d: -f1)"
