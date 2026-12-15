@@ -7,6 +7,10 @@ tmpfiles=systemd/multi-x.conf
 
 grep -Fxq 'RuntimeDirectory=multi-x' "$engine"
 grep -Fxq 'RuntimeDirectoryMode=0750' "$engine"
+grep -Fxq 'After=network.target systemd-modules-load.service' "$engine"
+grep -Eq '^ReadWritePaths=.* /etc/multi-x/wireguard .* /run/multi-x' "$engine"
+grep -Fq 'wireguard-tools' install.sh
+grep -Fq '/etc/modules-load.d/multi-x-wireguard.conf' install.sh
 grep -Fxq 'd /run/l2tp-online 0750 root multix - -' "$tmpfiles"
 grep -Eq '^ReadWritePaths=.* /run/multi-x /run/l2tp-online$' "$engine"
 grep -Eq '^After=.*multi-x-engine.service$' "$accounting"
