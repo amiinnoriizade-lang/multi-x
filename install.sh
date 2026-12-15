@@ -139,7 +139,7 @@ getent group multix-openvpn >/dev/null 2>&1 || groupadd --system multix-openvpn
 id multi-x-openvpn >/dev/null 2>&1 || useradd --system --gid multix-openvpn --no-create-home --shell /usr/sbin/nologin multi-x-openvpn
 usermod -a -G multix-openvpn multix
 install -d -o root -g multix -m 2770 /var/lib/multi-x
-install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x/openvpn
+install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
 install -d -o root -g root -m 0700 /etc/multi-x/wireguard
@@ -161,6 +161,7 @@ MULTIX_SESSION_SECRET=$SESSION_SECRET
 MULTIX_ADMIN_USER=$ADMIN_USER
 MULTIX_ADMIN_PASSWORD=$ADMIN_PASSWORD
 MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3
 MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 MULTIX_ONLINE_DIR=/run/l2tp-online
 MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
@@ -270,7 +271,7 @@ proto udp4
 dev tun0
 topology subnet
 server 10.8.0.0 255.255.255.0
-ifconfig-pool-persist /var/lib/multi-x/openvpn/ipp.txt 600
+ifconfig-pool-persist /var/lib/multi-x-openvpn/ipp.txt 600
 ca $OPENVPN_DIR/ca.crt
 cert $OPENVPN_DIR/server.crt
 key $OPENVPN_DIR/server.key
