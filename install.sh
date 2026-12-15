@@ -73,7 +73,7 @@ echo
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp iptables iptables-persistent
+apt-get install -y --no-install-recommends ca-certificates curl git openssl nginx certbot python3-certbot-nginx python3 python3-venv python3-pip strongswan-starter xl2tpd ppp wireguard-tools iptables iptables-persistent
 
 WAN_IF=$(ip -4 route get 1.1.1.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 [[ -n "$WAN_IF" ]] || die "Could not detect the default IPv4 egress interface."
@@ -91,6 +91,8 @@ id multix >/dev/null 2>&1 || useradd --system --gid multix --no-create-home --sh
 install -d -o root -g multix -m 2770 /var/lib/multi-x
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
+install -d -o root -g root -m 0700 /etc/multi-x/wireguard
+modprobe wireguard || die "WireGuard kernel module could not be loaded."
 install -d -o root -g multix -m 0750 /run/l2tp-online
 install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf
