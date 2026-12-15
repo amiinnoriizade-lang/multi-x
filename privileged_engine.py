@@ -36,6 +36,8 @@ def dispatch(data):
         disconnected = l2tp_engine.disconnect_user(ONLINE, username)
         result = l2tp_engine.delete_account(DB, CHAP, username)
         return {**result, "disconnected_interfaces": disconnected}
+    if action == "wireguard_prepare_key":
+        return wireguard_runtime.prepare_tunnel_key(data.get("interface"))
     if action == "wireguard_create":
         return wireguard_runtime.create_tunnel(data.get("config", {}))
     if action == "wireguard_status":
