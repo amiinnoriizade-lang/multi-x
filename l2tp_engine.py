@@ -311,25 +311,32 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     counters = _iface_counters(iface, sysfs_dir) or (0, 0)
     now = int(time.time())
     stamp = connected_at or time.strftime("%F %T", time.localtime(now))
-    with connect(db_path) as c:
-        account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
-                            (username,)).fetchone()
-        rejection = None
-        if not account or not account["enabled"]:
-            rejection = "Account is missing or disabled"
-        elif account["expires_at"] and account["expires_at"] <= now:
-            rejection = "Account has expired"
-        elif account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
-            rejection = "Account quota is exhausted"
-        if rejection:
-            _terminate_pppd_iface(iface, pid_dir, proc_dir)
-            raise L2TPError(rejection)
-        c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
-            rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)
-            ON CONFLICT(iface) DO UPDATE SET username=excluded.username,remote_ip=excluded.remote_ip,
-            started_at=excluded.started_at,ended_at=NULL,rx_bytes=0,tx_bytes=0,
-            last_rx_bytes=excluded.last_rx_bytes,last_tx_bytes=excluded.last_tx_bytes""",
-            (username, iface, remote_ip, now, counters[0], counters[1]))
+    try:
+        with connect(db_path) as c:
+            account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
+                                (username,)).fetchone()
+            rejection = None
+            if not account or not account["enabled"]:
+                rejection = "Account is missing or disabled"
+            elif account["expires_at"] and account["expires_at"] <= now:
+                rejection = "Account has expired"
+            elif account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
+                rejection = "Account quota is exhausted"
+            if not rejection:
+                c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
+                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)
+                    ON CONFLICT(iface) DO UPDATE SET username=excluded.username,remote_ip=excluded.remote_ip,
+                    started_at=excluded.started_at,ended_at=NULL,rx_bytes=0,tx_bytes=0,
+                    last_rx_bytes=excluded.last_rx_bytes,last_tx_bytes=excluded.last_tx_bytes""",
+                    (username, iface, remote_ip, now, counters[0], counters[1]))
+    except Exception:
+        # Never leave an authenticated PPP link online without a durable
+        # accounting session if the database is unavailable or corrupt.
+        _terminate_pppd_iface(iface, pid_dir, proc_dir)
+        raise
+    if rejection:
+        _terminate_pppd_iface(iface, pid_dir, proc_dir)
+        raise L2TPError(rejection)
     import grp
     p = Path(online_dir)
     temp = p / (iface + ".tmp")
