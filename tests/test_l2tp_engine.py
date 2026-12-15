@@ -626,6 +626,11 @@ class L2TPEngineTests(unittest.TestCase):
                    sysfs_dir=str(sysroot))
         rx.write_text("10")
         tx.write_text("20")
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                        sysfs_dir=str(sysroot))
+        # A new PPP process reuses ppp45 and its counters start over.
+        rx.write_text("2")
+        tx.write_text("3")
         session_up(self.db, str(self.online), "second_iface_user", "ppp45",
                    sysfs_dir=str(sysroot))
         with __import__("sqlite3").connect(self.db) as conn:
@@ -655,6 +660,11 @@ class L2TPEngineTests(unittest.TestCase):
                    sysfs_dir=str(sysroot))
         rx.write_text("12")
         tx.write_text("34")
+        poll_accounting(self.db, self.chap, str(self.online), "x" * 40,
+                        sysfs_dir=str(sysroot))
+        # Counters now belong to the rejected replacement PPP process.
+        rx.write_text("1")
+        tx.write_text("2")
 
         with self.assertRaisesRegex(L2TPError, "missing or disabled"):
             session_up(self.db, str(self.online), "deleted_or_unknown_user", "ppp46",
