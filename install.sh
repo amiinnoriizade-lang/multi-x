@@ -135,7 +135,11 @@ git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR
 cd "$APP_DIR"
 getent group multix >/dev/null 2>&1 || groupadd --system multix
 id multix >/dev/null 2>&1 || useradd --system --gid multix --no-create-home --shell /usr/sbin/nologin multix
+getent group multix-openvpn >/dev/null 2>&1 || groupadd --system multix-openvpn
+id multi-x-openvpn >/dev/null 2>&1 || useradd --system --gid multix-openvpn --no-create-home --shell /usr/sbin/nologin multi-x-openvpn
+usermod -a -G multix-openvpn multix
 install -d -o root -g multix -m 2770 /var/lib/multi-x
+install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x/openvpn
 install -d -o multix -g multix -m 2770 /var/lib/multi-x/receipts
 install -d -o root -g root -m 0700 /etc/multi-x
 install -d -o root -g root -m 0700 /etc/multi-x/wireguard
@@ -235,7 +239,7 @@ install -m 0755 scripts/multix-l2tp-diagnose /usr/local/sbin/multi-x-l2tp-diagno
 
 # OpenVPN certificate material and server configuration.
 OPENVPN_DIR=/etc/multi-x/openvpn
-install -d -o root -g multix -m 0750 "$OPENVPN_DIR"
+install -d -o root -g multix-openvpn -m 0750 "$OPENVPN_DIR"
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$OPENVPN_DIR/ca.key"
 openssl req -x509 -new -key "$OPENVPN_DIR/ca.key" -sha256 -days 3650 \
   -subj "/CN=MULTI-X OpenVPN CA" \
@@ -257,7 +261,7 @@ chown root:root "$OPENVPN_DIR/ca.key"
 chmod 0600 "$OPENVPN_DIR/ca.key"
 rm -f "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
 openvpn --genkey secret "$OPENVPN_DIR/ta.key"
-chown root:multix "$OPENVPN_DIR" "$OPENVPN_DIR"/*
+chown root:multix-openvpn "$OPENVPN_DIR" "$OPENVPN_DIR"/*
 chmod 0750 "$OPENVPN_DIR"
 chmod 0640 "$OPENVPN_DIR/ca.crt" "$OPENVPN_DIR/server.crt" "$OPENVPN_DIR/server.key" "$OPENVPN_DIR/ta.key"
 cat > "$OPENVPN_DIR/server.conf" <<EOF
@@ -266,7 +270,7 @@ proto udp4
 dev tun0
 topology subnet
 server 10.8.0.0 255.255.255.0
-ifconfig-pool-persist /var/lib/multi-x/openvpn-ipp.txt 600
+ifconfig-pool-persist /var/lib/multi-x/openvpn/ipp.txt 600
 ca $OPENVPN_DIR/ca.crt
 cert $OPENVPN_DIR/server.crt
 key $OPENVPN_DIR/server.key
@@ -287,20 +291,20 @@ max-clients 250
 keepalive 10 60
 persist-key
 persist-tun
-user multix
-group multix
-status /run/multi-x/openvpn/status.log 1
+user multi-x-openvpn
+group multix-openvpn
+status /run/multi-x-openvpn/status.log 1
 status-version 2
-management /run/multi-x/openvpn/mgmt.sock unix
+management /run/multi-x-openvpn/mgmt.sock unix
 push "redirect-gateway def1"
 push "dhcp-option DNS 1.1.1.1"
 push "dhcp-option DNS 8.8.8.8"
 explicit-exit-notify 1
 verb 3
 EOF
-chown root:multix "$OPENVPN_DIR/server.conf"
+chown root:multix-openvpn "$OPENVPN_DIR/server.conf"
 chmod 0640 "$OPENVPN_DIR/server.conf"
-chown root:multix scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
+chown root:multix-openvpn scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
 chmod 0750 scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
 {
   cat <<EOF
@@ -324,7 +328,7 @@ EOF
   cat "$OPENVPN_DIR/ta.key"
   printf '</tls-crypt>\n'
 } > "$OPENVPN_DIR/client-template.ovpn"
-chown root:multix "$OPENVPN_DIR/client-template.ovpn"
+chown root:multix-openvpn "$OPENVPN_DIR/client-template.ovpn"
 chmod 0640 "$OPENVPN_DIR/client-template.ovpn"
 
 cat > /etc/sysctl.d/90-multi-x.conf <<'EOF'
