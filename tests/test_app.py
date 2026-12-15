@@ -272,6 +272,10 @@ class PanelTests(unittest.TestCase):
             receipt = self.client.post(f"/api/sales/orders/{oid}/receipt",
                 headers=self.headers(), files={"receipt": ("receipt.png", bytes.fromhex("89504e470d0a1a0a") + b"receipt", "image/png")})
             self.assertEqual(receipt.status_code, 200, receipt.text)
+            viewed = self.client.get(f"/api/sales/orders/{oid}/receipt")
+            self.assertEqual(viewed.status_code, 200, viewed.text)
+            self.assertEqual(viewed.headers.get("content-type"), "image/png")
+            self.assertIn("inline", viewed.headers.get("content-disposition", ""))
             approved = self.client.post(f"/api/sales/orders/{oid}/approve", headers=self.headers())
             self.assertEqual(approved.status_code, 200, approved.text)
             self.assertEqual(approved.json()["username"], f"mx{oid}")
@@ -438,11 +442,13 @@ class PanelTests(unittest.TestCase):
         sales_engine.attach_receipt(
             app.DB_PATH, order["id"], "/private/reject-review.png", "9" * 64)
         response = self.client.post(
-            f"/api/sales/orders/{order['id']}/reject", headers=self.headers())
+            f"/api/sales/orders/{order['id']}/reject", headers=self.headers(),
+            json={"note": "مبلغ رسید با سفارش مغایر است"})
         self.assertEqual(response.status_code, 200, response.text)
         row = next(x for x in sales_engine.list_orders(app.DB_PATH) if x["id"] == order["id"])
         self.assertEqual(row["review_decision"], "rejected")
         self.assertTrue(row["reviewed_by"])
+        self.assertEqual(row["review_note"], "مبلغ رسید با سفارش مغایر است")
         self.assertEqual(row["status"], "rejected")
 
 if __name__ == "__main__":
