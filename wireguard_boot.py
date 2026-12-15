@@ -12,6 +12,12 @@ def main():
     for path in sorted(CONFIG_DIR.glob("mx*.conf")):
         try:
             name = wireguard_engine.validate_interface_name(path.stem)
+            active = subprocess.run(
+                ["ip", "link", "show", "dev", name],
+                text=True, capture_output=True, timeout=15, check=False,
+            )
+            if active.returncode == 0:
+                continue
             result = subprocess.run(
                 ["wg-quick", "up", str(path)],
                 text=True, capture_output=True, timeout=60, check=False,
