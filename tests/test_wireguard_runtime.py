@@ -1,0 +1,55 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch, Mock
+
+import wireguard_runtime as runtime
+
+
+class WireGuardRuntimeTests(unittest.TestCase):
+    def test_create_generates_private_config_with_restrictive_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = {
+                "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
+                "peer_public_key": "cH" + "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+                "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
+                "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
+                "persistent_keepalive": 25,
+            }
+            def fake_run(args, **kwargs):
+                if args[:2] == ["ip", "link"]:
+                    return Mock(returncode=1, stdout="", stderr="")
+                if args == ["wg", "genkey"]:
+                    return Mock(returncode=0, stdout="a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=\n", stderr="")
+                if args == ["wg", "pubkey"]:
+                    return Mock(returncode=0, stdout="cH" + "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=\n", stderr="")
+                return Mock(returncode=0, stdout="", stderr="")
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_run", side_effect=fake_run):
+                result = runtime.create_tunnel(data, directory)
+            config = Path(result["config_path"])
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+            self.assertIn("PrivateKey =", config.read_text())
+            self.assertEqual(result["status"], "up")
+
+    def test_status_returns_down_for_missing_interface(self):
+        with patch.object(runtime, "_require_tools"), patch.object(runtime, "_interface_exists", return_value=False):
+            self.assertEqual(runtime.tunnel_status("mx12")["status"], "down")
+
+    def test_delete_removes_config_and_brings_interface_down(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "mx12.conf"
+            path.write_text("secret")
+            with patch.object(runtime, "_require_tools"), patch.object(runtime, "_interface_exists", return_value=False):
+                result = runtime.delete_tunnel("mx12", directory)
+            self.assertEqual(result["status"], "deleted")
+            self.assertFalse(path.exists())
+
+    def test_invalid_interface_is_rejected_before_commands(self):
+        with patch.object(runtime, "_require_tools") as required:
+            with self.assertRaises(ValueError):
+                runtime.tunnel_status("wg0")
+            required.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
