@@ -41,7 +41,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.create()
         auth_file = Path(self.tmp.name) / "credentials"
-        auth_file.write_text("client1\\nsecret\\n", encoding="utf-8")
+        auth_file.write_text("client1\nsecret\n", encoding="utf-8")
         env = os.environ.copy()
         env["MULTIX_DB"] = self.db
         auth = subprocess.run(
@@ -76,7 +76,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         self.create()
         auth_file = Path(self.tmp.name) / "credentials"
-        auth_file.write_text("client1\\nwrong\\n", encoding="utf-8")
+        auth_file.write_text("client1\nwrong\n", encoding="utf-8")
         result = subprocess.run(
             [sys.executable, str(root / "scripts/multix-openvpn-auth"), str(auth_file)],
             env={**os.environ, "MULTIX_DB": self.db}, capture_output=True, text=True,
