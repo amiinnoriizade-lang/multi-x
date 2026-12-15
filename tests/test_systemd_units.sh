@@ -29,6 +29,7 @@ grep -Eq '^After=.*multi-x-engine.service$' "$accounting"
 grep -Fxq 'Requires=multi-x-engine.service' "$accounting"
 grep -Eq '^ReadWritePaths=.* /run/l2tp-online$' "$accounting"
 
+grep -Fxq 'ExecStartPre=/opt/multi-x/.venv/bin/python /opt/multi-x/openvpn_engine.py recover' "$openvpn"
 grep -Fxq 'ExecStartPre=/usr/bin/rm -f /run/multi-x-openvpn/status.log /run/multi-x-openvpn/mgmt.sock' "$openvpn"
 grep -Fxq 'ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf' "$openvpn"
 grep -Fxq 'User=root' "$openvpn"
