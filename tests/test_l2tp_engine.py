@@ -207,6 +207,28 @@ class L2TPEngineTests(unittest.TestCase):
                        pid_dir=self.tmp.name, proc_dir=str(Path(self.tmp.name) / "proc"))
         self.assertFalse((self.online / "ppp8").exists())
 
+    def test_database_failure_rejects_ppp_session_and_terminates_pppd(self):
+        iface = Path(self.tmp.name) / "sys" / "ppp30" / "statistics"
+        iface.mkdir(parents=True)
+        (iface / "rx_bytes").write_text("0")
+        (iface / "tx_bytes").write_text("0")
+        pid_dir = Path(self.tmp.name) / "run-db-failure"
+        proc_dir = Path(self.tmp.name) / "proc-db-failure"
+        pid_dir.mkdir()
+        (proc_dir / "9877").mkdir(parents=True)
+        (pid_dir / "ppp30.pid").write_text("9877")
+        (proc_dir / "9877" / "cmdline").write_bytes(
+            b"pppd\\x00file\\x00options.xl2tpd\\x00"
+        )
+        from unittest.mock import patch
+        missing_db = str(Path(self.tmp.name) / "missing-dir" / "db.sqlite")
+        with patch("l2tp_engine.os.kill") as kill:
+            with self.assertRaises(Exception):
+                session_up(missing_db, str(self.online), "db_failure_user", "ppp30",
+                           sysfs_dir=str(Path(self.tmp.name) / "sys"),
+                           pid_dir=str(pid_dir), proc_dir=str(proc_dir))
+            kill.assert_called_once()
+
     def test_marker_failure_ends_session_and_terminates_pppd(self):
         create_account(self.db, self.chap, "x" * 40, "marker_user")
         iface = Path(self.tmp.name) / "sys" / "ppp10" / "statistics"
