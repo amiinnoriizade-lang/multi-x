@@ -608,10 +608,8 @@ async def sales_receipt_upload(order_id: int, request: Request, receipt: UploadF
         raise HTTPException(status_code=413, detail="Receipt must be between 1 byte and 5 MB")
     import hashlib
     signatures = {
-        "image/png": raw.startswith(b"\\x89PNG\\r\
-\\x1a\
-"),
-        "image/jpeg": raw.startswith(b"\\xff\\xd8\\xff"),
+        "image/png": raw.startswith(bytes.fromhex("89504e470d0a1a0a")),
+        "image/jpeg": raw.startswith(bytes.fromhex("ffd8ff")),
         "image/webp": len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
     }
     if not signatures.get(receipt.content_type or "", False):
