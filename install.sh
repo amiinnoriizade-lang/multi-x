@@ -249,8 +249,10 @@ subjectAltName=DNS:$DOMAIN,IP:$SERVER_IP
 EOF
 openssl x509 -req -in "$OPENVPN_DIR/server.csr" -CA "$OPENVPN_DIR/ca.crt" \
   -CAkey "$OPENVPN_DIR/ca.key" -CAcreateserial -out "$OPENVPN_DIR/server.crt" \
-  -days 825 -sha256 -extfile "$OPENVPN_DIR/server.ext"
-rm -f "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
+  -days 3650 -sha256 -extfile "$OPENVPN_DIR/server.ext"
+chown root:root "$OPENVPN_DIR/ca.key"
+chmod 0600 "$OPENVPN_DIR/ca.key"
+rm -f "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
 openvpn --genkey secret "$OPENVPN_DIR/ta.key"
 chown root:multix "$OPENVPN_DIR" "$OPENVPN_DIR"/*
 chmod 0750 "$OPENVPN_DIR"
