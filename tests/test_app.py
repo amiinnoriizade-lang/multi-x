@@ -387,5 +387,23 @@ class PanelTests(unittest.TestCase):
         })
         self.assertEqual(denied.status_code, 400)
 
+    def test_customer_order_history_api_is_protected_and_customer_scoped(self):
+        customer = sales_engine.upsert_customer(app.DB_PATH, "history-owner", "historyowner", "History Owner")
+        other = sales_engine.upsert_customer(app.DB_PATH, "history-other", "historyother", "Other")
+        plan = sales_engine.create_plan(app.DB_PATH, "History plan", 14, None, 12000, "IRR")
+        own = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "card_transfer")
+        sales_engine.attach_receipt(app.DB_PATH, own["id"], "/private/history.png", "f" * 64)
+        sales_engine.create_order(app.DB_PATH, other["id"], plan["id"], "gateway")
+        response = self.client.get(f"/api/sales/customers/{customer['id']}/orders")
+        self.assertEqual(response.status_code, 200, response.text)
+        rows = response.json()["orders"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], own["id"])
+        self.assertEqual(rows[0]["status"], "review")
+        self.assertNotIn("stored_path", rows[0])
+        self.client.cookies.clear()
+        denied = self.client.get(f"/api/sales/customers/{customer['id']}/orders")
+        self.assertEqual(denied.status_code, 401)
+
 if __name__ == "__main__":
     unittest.main()
