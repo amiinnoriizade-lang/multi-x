@@ -174,6 +174,34 @@ class PanelTests(unittest.TestCase):
         self.assertGreater(account["expires_at"], int(__import__("time").time()))
         self.assertEqual(sales_engine.get_order(app.DB_PATH, order["id"])["status"], "fulfilled")
 
+    def test_wireguard_panel_api_is_authenticated_and_uses_privileged_engine(self):
+        config = {
+            "interface": "mx123", "peer_endpoint": "peer.example.net:51820",
+            "peer_public_key": "cHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHA=",
+            "local_address": "10.77.0.1/30", "peer_address": "10.77.0.2/30",
+            "allowed_ips": ["192.168.50.0/24"], "listen_port": 51820,
+            "persistent_keepalive": 25,
+        }
+        denied = self.client.post("/api/wireguard/tunnels", json=config)
+        self.assertEqual(denied.status_code, 401)
+        with patch.object(app.privileged_client, "request", return_value={
+            "interface": "mx123", "public_key": "local-public-key", "status": "up"
+        }) as engine:
+            created = self.client.post("/api/wireguard/tunnels", headers=self.headers(), json=config)
+            self.assertEqual(created.status_code, 200, created.text)
+            self.assertEqual(created.json()["public_key"], "local-public-key")
+            engine.assert_called_with("wireguard_create", config=config)
+            engine.reset_mock()
+            engine.return_value = {"interface": "mx123", "status": "down", "peers": []}
+            status = self.client.get("/api/wireguard/tunnels/mx123")
+            self.assertEqual(status.status_code, 200, status.text)
+            engine.assert_called_with("wireguard_status", interface="mx123")
+            engine.reset_mock()
+            engine.return_value = {"interface": "mx123", "status": "deleted"}
+            deleted = self.client.delete("/api/wireguard/tunnels/mx123", headers=self.headers())
+            self.assertEqual(deleted.status_code, 200, deleted.text)
+            engine.assert_called_with("wireguard_delete", interface="mx123")
+
     def test_sales_manual_payment_and_fulfillment_api(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
