@@ -206,6 +206,10 @@ class L2TPEngineTests(unittest.TestCase):
                        sysfs_dir=str(Path(self.tmp.name) / "sys"),
                        pid_dir=self.tmp.name, proc_dir=str(Path(self.tmp.name) / "proc"))
         self.assertFalse((self.online / "ppp8").exists())
+        with __import__("sqlite3").connect(self.db) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM vpn_sessions WHERE iface='ppp8' AND ended_at IS NULL"
+            ).fetchone()[0], 0)
 
     def test_database_failure_rejects_ppp_session_and_terminates_pppd(self):
         iface = Path(self.tmp.name) / "sys" / "ppp30" / "statistics"
