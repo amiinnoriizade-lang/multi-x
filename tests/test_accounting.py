@@ -31,6 +31,16 @@ class AccountingHookTests(unittest.TestCase):
         up.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE,
                                    "client-two", "ppp5", "192.0.2.5")
 
+    def test_up_hook_terminates_pppd_when_schema_initialization_fails(self):
+        with patch.object(accounting.l2tp_engine, "init_schema",
+                          side_effect=RuntimeError("database unavailable")), \\
+             patch.object(accounting.l2tp_engine, "_terminate_pppd_iface") as terminate, \\
+             patch.dict(os.environ, {"PEERNAME": "broken_db_user", "IFNAME": "ppp11"}, clear=True), \\
+             patch.object(sys, "argv", ["accounting.py", "up"]):
+            with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+                accounting.main()
+        terminate.assert_called_once_with("ppp11")
+
     def test_up_hook_rejects_missing_authenticated_peer(self):
         with self.assertRaisesRegex(SystemExit, "authenticated peer name"):
             self.run_action("up", {"PPP_IFACE": "ppp6", "PPP_REMOTE": "192.0.2.6"})
