@@ -178,6 +178,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         ov.session_connect(self.db, "client1", "198.51.100.10", 40001, now=10)
         result = ov.poll_accounting(self.db, str(self.status), "/run/fake.sock", now=1000)
         self.assertEqual(result["counter_updates"], 0)
+        self.assertFalse(result["status_available"])
         with ov.connect(self.db) as c:
             ended = c.execute("SELECT ended_at FROM openvpn_sessions").fetchone()[0]
         self.assertIsNone(ended)
