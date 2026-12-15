@@ -37,7 +37,7 @@ class AccountingHookTests(unittest.TestCase):
 
     def test_down_hook_falls_back_to_native_interface_variable(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp7"})
-        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7")
+        down.assert_called_once_with('/tmp/multix-accounting-hook-test.sqlite3', accounting.ONLINE, "ppp7", username=None)
 
     def test_down_hook_passes_authenticated_peer_identity(self):
         _, _, down = self.run_action("down", {"IFNAME": "ppp8", "PEERNAME": "client eight"})
