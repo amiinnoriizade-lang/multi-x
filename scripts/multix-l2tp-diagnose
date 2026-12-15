@@ -23,6 +23,22 @@ for hook in /opt/multi-x/scripts/multix-openvpn-auth /opt/multi-x/scripts/multix
   [[ -x "$hook" ]] && pass "OpenVPN hook $hook is executable" || fail "OpenVPN hook $hook is missing or not executable"
 done
 
+if [[ "$(stat -c '%a' /etc/multi-x/openvpn/ca.key 2>/dev/null)" == "600" ]]; then
+  pass "OpenVPN CA private key permissions are 0600"
+else
+  fail "OpenVPN CA private key permissions must be 0600"
+fi
+if [[ "$(stat -c '%a' /etc/multi-x/openvpn/server.key 2>/dev/null)" == "640" ]]; then
+  pass "OpenVPN server key permissions are 0640"
+else
+  fail "OpenVPN server key permissions must be 0640"
+fi
+if ip link show tun0 >/dev/null 2>&1; then
+  pass "OpenVPN tun0 interface exists"
+else
+  fail "OpenVPN tun0 interface is missing"
+fi
+
 if [[ -S /run/multi-x/openvpn/mgmt.sock ]]; then
   pass "OpenVPN management socket exists"
 else
@@ -67,6 +83,7 @@ if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
   iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "L2TP NAT rule exists" || fail "L2TP NAT rule is missing"
   iptables -C INPUT -p udp --dport 1194 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN UDP/1194 firewall rule exists" || fail "OpenVPN UDP/1194 firewall rule is missing"
   iptables -C FORWARD -i tun0 -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN outbound forwarding rule exists" || fail "OpenVPN outbound forwarding rule is missing"
+  iptables -C FORWARD -i "$WAN_IF" -o tun0 -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN return forwarding rule exists" || fail "OpenVPN return forwarding rule is missing"
   iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "OpenVPN NAT rule exists" || fail "OpenVPN NAT rule is missing"
 else
   fail "Could not detect WAN interface or iptables"
