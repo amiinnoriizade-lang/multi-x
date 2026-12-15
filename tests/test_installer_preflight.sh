@@ -12,6 +12,10 @@ grep -Fq 'Remove the AAAA record' "$INSTALLER"
 grep -Fq 'libstrongswan-standard-plugins' "$INSTALLER"
 grep -Fq 'multi-x-l2tp-diagnose' "$INSTALLER"
 grep -Fq 'systemctl restart strongswan-starter xl2tpd' "$INSTALLER"
+ipsec_config_line="$(grep -nF 'cat > /etc/ipsec.conf' "$INSTALLER" | cut -d: -f1)"
+xl2tp_config_line="$(grep -nF 'cat > /etc/xl2tpd/xl2tpd.conf' "$INSTALLER" | cut -d: -f1)"
+restart_line="$(grep -nF 'systemctl restart strongswan-starter xl2tpd' "$INSTALLER" | cut -d: -f1)"
+[[ "$restart_line" -gt "$ipsec_config_line" && "$restart_line" -gt "$xl2tp_config_line" ]]
 
 # Credentials are printed to the interactive terminal only, never to the tee log.
 terminal_line="$(grep -nF 'exec >/dev/tty 2>&1' "$INSTALLER" | cut -d: -f1)"
