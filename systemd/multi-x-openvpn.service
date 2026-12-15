@@ -1,0 +1,31 @@
+[Unit]
+Description=MULTI-X OpenVPN server
+After=network-online.target multi-x-engine.service
+Wants=network-online.target
+Requires=multi-x-engine.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0027
+EnvironmentFile=/etc/multi-x/multi-x.env
+Environment=MULTIX_DB=/var/lib/multi-x/multix.sqlite3
+ExecStartPre=/usr/bin/install -d -o root -g multix -m 0750 /run/multi-x
+ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/multi-x /run/multi-x
+ProtectKernelTunables=true
+ProtectKernelModules=false
+ProtectControlGroups=true
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
+AmbientCapabilities=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target
