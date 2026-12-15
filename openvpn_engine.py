@@ -290,10 +290,10 @@ def parse_status(status_path):
                 username = row[7] or row[1]
                 if not USERNAME_RE.fullmatch(username or ""):
                     continue
-                remote = _normalize_remote_address(row[2])
                 try:
+                    remote = _normalize_remote_address(row[2])
                     rx, tx = int(row[3]), int(row[4])
-                except (ValueError, TypeError):
+                except (OpenVPNError, ValueError, TypeError):
                     continue
                 key = session_key(username, remote)
                 clients[key] = {"username": username, "remote_address": remote,
