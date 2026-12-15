@@ -406,6 +406,59 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertEqual(row[0], "history_delete_user")
         self.assertIsNone(row[1])
 
+    def test_reused_ppp_interface_keeps_prior_session_history(self):
+        create_account(self.db, self.chap, "x" * 40, "first_iface_user")
+        create_account(self.db, self.chap, "x" * 40, "second_iface_user")
+        sysroot = Path(self.tmp.name) / "sys"
+        stats = sysroot / "ppp45" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "first_iface_user", "ppp45",
+                   sysfs_dir=str(sysroot))
+        rx.write_text("10")
+        tx.write_text("20")
+        session_up(self.db, str(self.online), "second_iface_user", "ppp45",
+                   sysfs_dir=str(sysroot))
+        with __import__("sqlite3").connect(self.db) as conn:
+            rows = conn.execute(
+                "SELECT username,ended_at,rx_bytes,tx_bytes FROM vpn_sessions WHERE iface='ppp45' ORDER BY id"
+            ).fetchall()
+            used = conn.execute(
+                "SELECT used_bytes FROM vpn_accounts WHERE username='first_iface_user'"
+            ).fetchone()[0]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][0], "first_iface_user")
+        self.assertIsNotNone(rows[0][1])
+        self.assertEqual((rows[0][2], rows[0][3]), (10, 20))
+        self.assertEqual(used, 30)
+        self.assertEqual(rows[1][0], "second_iface_user")
+        self.assertIsNone(rows[1][1])
+
+    def test_legacy_unique_interface_schema_is_migrated(self):
+        import sqlite3
+        legacy_db = str(Path(self.tmp.name) / "legacy.sqlite")
+        with sqlite3.connect(legacy_db) as conn:
+            conn.execute("""CREATE TABLE vpn_sessions(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL,
+                iface TEXT NOT NULL UNIQUE, remote_ip TEXT, started_at INTEGER NOT NULL,
+                ended_at INTEGER, rx_bytes INTEGER NOT NULL DEFAULT 0,
+                tx_bytes INTEGER NOT NULL DEFAULT 0
+            )""")
+            conn.execute(
+                "INSERT INTO vpn_sessions(username,iface,started_at,ended_at) VALUES('old','ppp9',1,2)"
+            )
+        init_schema(legacy_db)
+        with sqlite3.connect(legacy_db) as conn:
+            conn.execute(
+                "INSERT INTO vpn_sessions(username,iface,started_at) VALUES('new','ppp9',3)"
+            )
+            count = conn.execute(
+                "SELECT COUNT(*) FROM vpn_sessions WHERE iface='ppp9'"
+            ).fetchone()[0]
+        self.assertEqual(count, 2)
+
     def test_active_sessions_require_a_live_ppp_interface(self):
         create_account(self.db, self.chap, "x" * 40, "live_state_user")
         sysroot = Path(self.tmp.name) / "sys"
