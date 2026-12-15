@@ -218,6 +218,40 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(created.status_code, 200, created.text)
             engine.assert_called_with("wireguard_create", config=config)
 
+    def test_plan_activation_api_stops_new_orders_and_can_reactivate(self):
+        plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
+            "name": "Toggle plan", "duration_days": 30, "quota_bytes": None,
+            "price_minor": 1000, "currency": "IRR"
+        })
+        self.assertEqual(plan.status_code, 200, plan.text)
+        plan_id = plan.json()["plan"]["id"]
+        paused = self.client.post(f"/api/sales/plans/{plan_id}/active",
+            headers=self.headers(), json={"active": False})
+        self.assertEqual(paused.status_code, 200, paused.text)
+        self.assertEqual(paused.json()["plan"]["active"], 0)
+        active_plans = self.client.get("/api/sales/plans", headers=self.headers()).json()["plans"]
+        self.assertFalse(any(x["id"] == plan_id and x["active"] for x in active_plans))
+        customer = self.client.post("/api/sales/customers", headers=self.headers(), json={
+            "display_name": "Toggle buyer"
+        }).json()["customer"]
+        rejected = self.client.post("/api/sales/orders", headers=self.headers(), json={
+            "customer_id": customer["id"], "plan_id": plan_id, "payment_method": "card_transfer"
+        })
+        self.assertEqual(rejected.status_code, 400)
+        resumed = self.client.post(f"/api/sales/plans/{plan_id}/active",
+            headers=self.headers(), json={"active": True})
+        self.assertEqual(resumed.status_code, 200, resumed.text)
+        self.assertEqual(resumed.json()["plan"]["active"], 1)
+
+    def test_plan_activation_api_requires_admin_and_csrf(self):
+        plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
+            "name": "Protected toggle", "duration_days": 30, "quota_bytes": None,
+            "price_minor": 1000, "currency": "IRR"
+        }).json()["plan"]
+        self.client.cookies.clear()
+        denied = self.client.post(f"/api/sales/plans/{plan['id']}/active", json={"active": False})
+        self.assertIn(denied.status_code, (401, 403))
+
     def test_sales_manual_payment_and_fulfillment_api(self):
         with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
             plan = self.client.post("/api/sales/plans", headers=self.headers(), json={
