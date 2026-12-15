@@ -22,6 +22,12 @@ class L2TPEngineTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_chap_file_permissions_are_private_after_atomic_write(self):
+        import stat
+        create_account(self.db, self.chap, "x" * 40, "private_chap_user")
+        mode = stat.S_IMODE(Path(self.chap).stat().st_mode)
+        self.assertEqual(mode, 0o600)
+
     def test_create_and_list_without_touching_unmanaged_lines(self):
         created = create_account(self.db, self.chap, "x" * 40, "customer_1", quota_bytes=100000)
         self.assertEqual(len(created["password"]), 20)
