@@ -159,11 +159,11 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
             details = (
                 f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
                 + (f'تمدید سرویس: {renew_username}\n' if renew_username else '')
-                f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
-                f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
-                f'به نام: {card_holder or "—"}\n'
-                f'بانک: {bank_name or "—"}\n\n'
-                "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
+                + f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
+                + f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
+                + f'به نام: {card_holder or "—"}\n'
+                + f'بانک: {bank_name or "—"}\n\n'
+                + "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
             )
             await query.edit_message_text(details)
         else:
@@ -178,7 +178,7 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.edit_message_text(
                 f'سفارش شماره {order["id"]} · مبلغ {order["amount_minor"]:,} {order["currency"]}\n'
                 + (f'تمدید سرویس: {renew_username}\n' if renew_username else '')
-                "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
+                + "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
     except (ValueError, sales_engine.SalesError, gateway.GatewayError) as exc:
         await query.edit_message_text(f"امکان ثبت سفارش نیست: {str(exc)[:180]}")
 
