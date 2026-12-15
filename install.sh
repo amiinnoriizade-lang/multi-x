@@ -202,6 +202,7 @@ iptables -C FORWARD -i "$WAN_IF" -o ppp+ -m conntrack --ctstate RELATED,ESTABLIS
 iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE
 netfilter-persistent save
 
+install -m 0644 systemd/multi-x-wireguard@.service /etc/systemd/system/multi-x-wireguard@.service
 install -m 0644 systemd/multi-x-engine.service /etc/systemd/system/multi-x-engine.service
 install -m 0644 systemd/multi-x-web.service /etc/systemd/system/multi-x-web.service
 install -m 0644 systemd/multi-x-accounting.service /etc/systemd/system/multi-x-accounting.service
