@@ -202,25 +202,28 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
         raise L2TPError("Quota cannot be negative")
     password = password if password is not None else make_password()
     _validate_l2tp_credentials(username, password)
-    with connect(db_path) as c:
-        c.execute("BEGIN IMMEDIATE")
-        if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
-            raise L2TPError("Username already exists")
-        if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
-                     (username,)).fetchone():
-            raise L2TPError("A previous session for this username is still disconnecting; retry after it ends")
-        existing = [x for x in _read_lines(chap_path)
-                    if x.strip() and not x.lstrip().startswith("#") and _entry_username(x) == username]
-        if existing:
-            raise L2TPError("Username already exists in CHAP secrets and is not owned by MULTI-X")
-        _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
-        try:
+    chap_changed = False
+    try:
+        with connect(db_path) as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM vpn_accounts WHERE username=?", (username,)).fetchone():
+                raise L2TPError("Username already exists")
+            if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                         (username,)).fetchone():
+                raise L2TPError("A previous session for this username is still disconnecting; retry after it ends")
+            existing = [x for x in _read_lines(chap_path)
+                        if x.strip() and not x.lstrip().startswith("#") and _entry_username(x) == username]
+            if existing:
+                raise L2TPError("Username already exists in CHAP secrets and is not owned by MULTI-X")
+            _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
+            chap_changed = True
             c.execute("""INSERT INTO vpn_accounts(username,password_hash,expires_at,quota_bytes,
                 created_at,updated_at) VALUES(?,?,?,?,?,?)""",
                 (username, password_digest(password, secret), expires_at, quota_bytes, now, now))
-        except Exception:
+    except Exception:
+        if chap_changed:
             _replace_managed_entry(chap_path, username, None)
-            raise
+        raise
     return {"username": username, "password": password, "expires_at": expires_at,
             "quota_bytes": quota_bytes}
 
@@ -228,49 +231,52 @@ def create_account(db_path, chap_path, secret, username, expires_at=None, quota_
 def set_enabled(db_path, chap_path, secret, username, enabled,
                 only_if_blocked=False, now=None):
     now = int(time.time()) if now is None else int(now)
-    with connect(db_path) as c:
-        c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT * FROM vpn_accounts WHERE username=?", (username,)).fetchone()
-        if not row:
-            raise L2TPError("Account not found")
-        if bool(row["enabled"]) == bool(enabled):
-            return {"changed": False, "password": None}
-        if not enabled and only_if_blocked:
-            expired = row["expires_at"] is not None and row["expires_at"] <= now
-            exhausted = row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]
-            if not expired and not exhausted:
+    previous_entry = None
+    chap_changed = False
+    try:
+        with connect(db_path) as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT * FROM vpn_accounts WHERE username=?", (username,)).fetchone()
+            if not row:
+                raise L2TPError("Account not found")
+            if bool(row["enabled"]) == bool(enabled):
                 return {"changed": False, "password": None}
-        if enabled:
-            if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
-                         (username,)).fetchone():
-                raise L2TPError("A previous PPP session is still disconnecting; retry after it ends")
-            if row["expires_at"] is not None and row["expires_at"] <= now:
-                raise L2TPError("Account has expired; renew it before enabling")
-            if row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]:
-                raise L2TPError("Account quota is exhausted; renew its quota before enabling")
-        previous_entries = [line for line in _read_lines(chap_path)
-                            if line.strip() and not line.lstrip().startswith("#")
-                            and _entry_username(line) == username]
-        if len(previous_entries) > 1:
-            raise L2TPError("Duplicate username entries exist in CHAP secrets; manual review required")
-        password = None
-        if enabled:
-            password = make_password()
-            _validate_l2tp_credentials(username, password)
-            _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
-            digest = password_digest(password, secret)
-        else:
-            _replace_managed_entry(chap_path, username, None)
-            digest = row["password_hash"]
-        try:
+            if not enabled and only_if_blocked:
+                expired = row["expires_at"] is not None and row["expires_at"] <= now
+                exhausted = row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]
+                if not expired and not exhausted:
+                    return {"changed": False, "password": None}
+            if enabled:
+                if c.execute("SELECT 1 FROM vpn_sessions WHERE username=? AND ended_at IS NULL",
+                             (username,)).fetchone():
+                    raise L2TPError("A previous PPP session is still disconnecting; retry after it ends")
+                if row["expires_at"] is not None and row["expires_at"] <= now:
+                    raise L2TPError("Account has expired; renew it before enabling")
+                if row["quota_bytes"] is not None and row["used_bytes"] >= row["quota_bytes"]:
+                    raise L2TPError("Account quota is exhausted; renew its quota before enabling")
+            previous_entries = [line for line in _read_lines(chap_path)
+                                if line.strip() and not line.lstrip().startswith("#")
+                                and _entry_username(line) == username]
+            if len(previous_entries) > 1:
+                raise L2TPError("Duplicate username entries exist in CHAP secrets; manual review required")
+            previous_entry = previous_entries[0] if previous_entries else None
+            password = None
+            if enabled:
+                password = make_password()
+                _validate_l2tp_credentials(username, password)
+                _replace_managed_entry(chap_path, username, f'{_secrets_field(username)} l2tp-server {_secrets_field(password)} *')
+                digest = password_digest(password, secret)
+            else:
+                _replace_managed_entry(chap_path, username, None)
+                digest = row["password_hash"]
+            chap_changed = True
             c.execute("UPDATE vpn_accounts SET enabled=?,password_hash=?,updated_at=? WHERE username=?",
                       (1 if enabled else 0, digest, now, username))
-        except Exception:
-            _replace_managed_entry(chap_path, username,
-                                   previous_entries[0] if previous_entries else None)
-            raise
+    except Exception:
+        if chap_changed:
+            _replace_managed_entry(chap_path, username, previous_entry)
+        raise
     return {"changed": True, "password": password}
-
 
 def renew_account(db_path, username, expires_at=None, add_days=None,
                   quota_bytes=None, reset_usage=False, sysfs_dir="/sys/class/net"):
@@ -313,26 +319,29 @@ def renew_account(db_path, username, expires_at=None, add_days=None,
 
 
 def delete_account(db_path, chap_path, username):
-    with connect(db_path) as c:
-        c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT id FROM vpn_accounts WHERE username=?", (username,)).fetchone()
-        if not row:
-            raise L2TPError("Account not found")
-        previous_entries = [line for line in _read_lines(chap_path)
-                            if line.strip() and not line.lstrip().startswith("#")
-                            and _entry_username(line) == username]
-        if len(previous_entries) > 1:
-            raise L2TPError("Duplicate username entries exist in CHAP secrets; manual review required")
-        _replace_managed_entry(chap_path, username, None)
-        # Keep session history while the PPP down-hook finalizes traffic counters.
-        try:
+    previous_entry = None
+    chap_changed = False
+    try:
+        with connect(db_path) as c:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT id FROM vpn_accounts WHERE username=?", (username,)).fetchone()
+            if not row:
+                raise L2TPError("Account not found")
+            previous_entries = [line for line in _read_lines(chap_path)
+                                if line.strip() and not line.lstrip().startswith("#")
+                                and _entry_username(line) == username]
+            if len(previous_entries) > 1:
+                raise L2TPError("Duplicate username entries exist in CHAP secrets; manual review required")
+            previous_entry = previous_entries[0] if previous_entries else None
+            _replace_managed_entry(chap_path, username, None)
+            chap_changed = True
+            # Keep session history while the PPP down-hook finalizes traffic counters.
             c.execute("DELETE FROM vpn_accounts WHERE username=?", (username,))
-        except Exception:
-            _replace_managed_entry(chap_path, username,
-                                   previous_entries[0] if previous_entries else None)
-            raise
+    except Exception:
+        if chap_changed:
+            _replace_managed_entry(chap_path, username, previous_entry)
+        raise
     return {"deleted": True, "username": username}
-
 
 def online_accounts(online_dir):
     result = []
