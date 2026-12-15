@@ -56,6 +56,7 @@ class WireGuardRuntimeTests(unittest.TestCase):
                 with self.assertRaises(runtime.WireGuardRuntimeError):
                     runtime.create_tunnel(data, directory)
             self.assertTrue(any(x[:2] == ["systemctl", "stop"] for x in calls))
+            self.assertTrue(any(x[:2] == ["wg-quick", "down"] for x in calls))
             self.assertFalse((Path(directory) / "mx123.conf").exists())
 
     def test_status_returns_down_for_missing_interface(self):
