@@ -390,47 +390,34 @@ def session_up(db_path, online_dir, username, iface, remote_ip="", connected_at=
     stamp = connected_at or time.strftime("%F %T", time.localtime(now))
     try:
         with connect(db_path) as c:
+            # A Linux PPP interface name can be reused immediately. Finalize any
+            # stale row for this interface before validating the new peer, even
+            # when the new account will be rejected.
+            previous = c.execute(
+                "SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)
+            ).fetchone()
+            if previous:
+                old_rx = counters[0] - previous["last_rx_bytes"] if counters[0] >= previous["last_rx_bytes"] else counters[0]
+                old_tx = counters[1] - previous["last_tx_bytes"] if counters[1] >= previous["last_tx_bytes"] else counters[1]
+                c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                    last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=? AND ended_at IS NULL""",
+                    (old_rx, old_tx, counters[0], counters[1], now, previous["id"]))
+                c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                          (old_rx + old_tx, now, previous["username"]))
+
             account = c.execute("SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
                                 (username,)).fetchone()
             rejection = None
             if not account or not account["enabled"]:
                 rejection = "Account is missing or disabled"
-            elif account["expires_at"] and account["expires_at"] <= now:
+            elif account["expires_at"] is not None and account["expires_at"] <= now:
                 rejection = "Account has expired"
-            elif account["quota_bytes"] and account["used_bytes"] >= account["quota_bytes"]:
+            elif account["quota_bytes"] is not None and account["used_bytes"] >= account["quota_bytes"]:
                 rejection = "Account quota is exhausted"
             if not rejection:
-                previous = c.execute(
-                    "SELECT * FROM vpn_sessions WHERE iface=? AND ended_at IS NULL", (iface,)
-                ).fetchone()
-                if previous:
-                    # PPP interface names are reused. Finalize the previous
-                    # session before opening a new row instead of overwriting history.
-                    old_rx = counters[0] - previous["last_rx_bytes"] if counters[0] >= previous["last_rx_bytes"] else counters[0]
-                    old_tx = counters[1] - previous["last_tx_bytes"] if counters[1] >= previous["last_tx_bytes"] else counters[1]
-                    c.execute("""UPDATE vpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
-                        last_rx_bytes=?,last_tx_bytes=?,ended_at=? WHERE id=? AND ended_at IS NULL""",
-                        (old_rx, old_tx, counters[0], counters[1], now, previous["id"]))
-                    c.execute("UPDATE vpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
-                              (old_rx + old_tx, now, previous["username"]))
-                current = c.execute(
-                    "SELECT enabled,expires_at,quota_bytes,used_bytes FROM vpn_accounts WHERE username=?",
-                    (username,)
-                ).fetchone()
-                if not current or not current["enabled"]:
-                    rejection = "Account was disabled during session establishment"
-                elif current["expires_at"] is not None and current["expires_at"] <= now:
-                    rejection = "Account expired during session establishment"
-                elif current["quota_bytes"] is not None and current["used_bytes"] >= current["quota_bytes"]:
-                    rejection = "Account quota was exhausted during session establishment"
-                if not rejection:
-                    c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
-                        rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
-                        (username, iface, remote_ip, now, counters[0], counters[1]))
-                else:
-                    # Do not keep the previous active row after its interface has
-                    # been reused; the rejected new PPP process is terminated below.
-                    pass
+                c.execute("""INSERT INTO vpn_sessions(username,iface,remote_ip,started_at,ended_at,
+                    rx_bytes,tx_bytes,last_rx_bytes,last_tx_bytes) VALUES(?,?,?,?,NULL,0,0,?,?)""",
+                    (username, iface, remote_ip, now, counters[0], counters[1]))
     except Exception:
         # Never leave an authenticated PPP link online without a durable
         # accounting session if the database is unavailable or corrupt.
