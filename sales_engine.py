@@ -104,6 +104,17 @@ def list_plans(db_path, active_only=False):
         return [dict(r) for r in c.execute(sql)]
 
 
+def set_plan_active(db_path, plan_id, active):
+    if not isinstance(active, bool):
+        raise SalesError("Plan active state must be true or false")
+    with connect(db_path) as c:
+        cur = c.execute("UPDATE plans SET active=? WHERE id=?", (int(active), int(plan_id)))
+        if cur.rowcount != 1:
+            raise SalesError("Plan not found")
+        row = c.execute("SELECT * FROM plans WHERE id=?", (int(plan_id),)).fetchone()
+        return dict(row)
+
+
 def upsert_customer(db_path, telegram_id=None, telegram_username=None, display_name=""):
     now = int(time.time())
     with connect(db_path) as c:
