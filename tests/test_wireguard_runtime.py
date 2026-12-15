@@ -91,12 +91,16 @@ class WireGuardRuntimeTests(unittest.TestCase):
     def test_delete_removes_config_and_brings_interface_down(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mx12.conf"
+            nft_path = Path(directory) / "mx12.nft"
             path.write_text("secret")
+            nft_path.write_text("nft rules")
             with patch.object(runtime, "_require_tools"), patch.object(runtime, "_interface_exists", return_value=False), patch.object(runtime, "_run") as run:
                 result = runtime.delete_tunnel("mx12", directory)
-                run.assert_called_with(["systemctl", "stop", "multi-x-wireguard@mx12.service"], check=False)
+                self.assertIn(unittest.mock.call(["systemctl", "stop", "multi-x-wireguard@mx12.service"], check=False), run.call_args_list)
+                self.assertIn(unittest.mock.call(["nft", "delete", "table", "inet", "mx12"], check=False), run.call_args_list)
             self.assertEqual(result["status"], "deleted")
             self.assertFalse(path.exists())
+            self.assertFalse(nft_path.exists())
 
     def test_invalid_interface_is_rejected_before_commands(self):
         with patch.object(runtime, "_require_tools") as required:
