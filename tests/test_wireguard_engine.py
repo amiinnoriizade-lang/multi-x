@@ -44,6 +44,26 @@ class WireGuardValidationTests(unittest.TestCase):
             with self.subTest(subnet=subnet), self.assertRaises(wg.WireGuardError):
                 wg.validate_tunnel({**self.config, "traffic_mode": "client_egress", "source_subnet": subnet})
 
+    def test_exit_gateway_renders_scoped_forwarding_and_nat_policy(self):
+        data = {**self.config, "traffic_mode": "exit_gateway",
+                "source_subnet": "192.168.42.0/24", "wan_interface": "ens3"}
+        normalized = wg.validate_tunnel(data)
+        self.assertEqual(normalized["wan_interface"], "ens3")
+        rendered = wg.render_config(data, self.private)
+        self.assertIn("AllowedIPs = 192.168.50.0/24, 192.168.42.0/24, 10.77.0.2/32", rendered)
+        self.assertIn("sysctl -w net.ipv4.ip_forward=1", rendered)
+        self.assertIn("nft -f /etc/multi-x/wireguard/mx123.nft", rendered)
+        policy = wg.render_nft_policy(data)
+        self.assertIn('iifname "mx123" oifname "ens3" ip saddr 192.168.42.0/24 accept', policy)
+        self.assertIn('ip saddr 192.168.42.0/24 oifname "ens3" masquerade', policy)
+        self.assertNotIn("192.168.0.0/16", policy)
+
+    def test_exit_gateway_rejects_invalid_wan_interface(self):
+        for wan in ("", "-eth0", "eth0;reboot", "interface-name-too-long"):
+            with self.subTest(wan=wan), self.assertRaises(wg.WireGuardError):
+                wg.validate_tunnel({**self.config, "traffic_mode": "exit_gateway",
+                                    "source_subnet": "192.168.42.0/24", "wan_interface": wan})
+
     def test_unknown_traffic_mode_is_rejected(self):
         with self.assertRaises(wg.WireGuardError):
             wg.validate_tunnel({**self.config, "traffic_mode": "full_default_route"})
