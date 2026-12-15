@@ -321,47 +321,52 @@ def disconnect_user(management_socket, username):
 def poll_accounting(db_path, status_path, management_socket, now=None):
     now = int(time.time()) if now is None else int(now)
     clients = parse_status(status_path)
-    if clients is None:
-        return {"counter_updates": 0, "disabled_accounts": [], "disconnected_accounts": []}
+    status_available = clients is not None
+    clients = clients or {}
     updates = 0
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
-        for key, client in clients.items():
-            row = c.execute("SELECT * FROM openvpn_sessions WHERE session_key=? AND ended_at IS NULL",
-                            (key,)).fetchone()
-            if row:
-                rx_delta = max(0, client["rx_bytes"] - row["last_rx_bytes"]) if client["rx_bytes"] >= row["last_rx_bytes"] else client["rx_bytes"]
-                tx_delta = max(0, client["tx_bytes"] - row["last_tx_bytes"]) if client["tx_bytes"] >= row["last_tx_bytes"] else client["tx_bytes"]
-                c.execute("""UPDATE openvpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
-                             last_rx_bytes=?,last_tx_bytes=?,last_seen_at=? WHERE id=?""",
-                          (rx_delta, tx_delta, client["rx_bytes"], client["tx_bytes"], now, row["id"]))
-                if rx_delta or tx_delta:
-                    c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
-                              (rx_delta + tx_delta, now, client["username"]))
-                    updates += 1
-            else:
-                c.execute("""INSERT INTO openvpn_sessions(
-                    session_key,username,remote_address,connected_at,last_seen_at
-                ) VALUES(?,?,?,?,?)""",
-                (key, client["username"], client["remote_address"], now, now))
-                if client["rx_bytes"] or client["tx_bytes"]:
-                    c.execute("UPDATE openvpn_sessions SET rx_bytes=?,tx_bytes=?,last_rx_bytes=?,last_tx_bytes=? WHERE session_key=? AND ended_at IS NULL",
-                              (client["rx_bytes"], client["tx_bytes"], client["rx_bytes"], client["tx_bytes"], key))
-                    c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
-                              (client["rx_bytes"] + client["tx_bytes"], now, client["username"]))
-                    updates += 1
-        # A session missing from status is retained briefly because OpenVPN may
-        # not have flushed the first status snapshot immediately after connect.
-        active = c.execute("SELECT * FROM openvpn_sessions WHERE ended_at IS NULL").fetchall()
-        for row in active:
-            if row["session_key"] not in clients and now - row["last_seen_at"] > SESSION_MISSING_GRACE:
-                c.execute("UPDATE openvpn_sessions SET ended_at=? WHERE id=? AND ended_at IS NULL",
-                          (now, row["id"]))
+        if status_available:
+            for key, client in clients.items():
+                row = c.execute("SELECT * FROM openvpn_sessions WHERE session_key=? AND ended_at IS NULL",
+                                (key,)).fetchone()
+                if row:
+                    rx_delta = (client["rx_bytes"] - row["last_rx_bytes"]
+                                if client["rx_bytes"] >= row["last_rx_bytes"] else client["rx_bytes"])
+                    tx_delta = (client["tx_bytes"] - row["last_tx_bytes"]
+                                if client["tx_bytes"] >= row["last_tx_bytes"] else client["tx_bytes"])
+                    c.execute("""UPDATE openvpn_sessions SET rx_bytes=rx_bytes+?,tx_bytes=tx_bytes+?,
+                                 last_rx_bytes=?,last_tx_bytes=?,last_seen_at=? WHERE id=?""",
+                              (rx_delta, tx_delta, client["rx_bytes"], client["tx_bytes"], now, row["id"]))
+                    if rx_delta or tx_delta:
+                        c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                                  (rx_delta + tx_delta, now, client["username"]))
+                        updates += 1
+                else:
+                    c.execute("""INSERT INTO openvpn_sessions(
+                        session_key,username,remote_address,connected_at,last_seen_at
+                    ) VALUES(?,?,?,?,?)""",
+                    (key, client["username"], client["remote_address"], now, now))
+                    if client["rx_bytes"] or client["tx_bytes"]:
+                        c.execute("""UPDATE openvpn_sessions SET rx_bytes=?,tx_bytes=?,
+                                     last_rx_bytes=?,last_tx_bytes=?
+                                     WHERE session_key=? AND ended_at IS NULL""",
+                                  (client["rx_bytes"], client["tx_bytes"], client["rx_bytes"],
+                                   client["tx_bytes"], key))
+                        c.execute("UPDATE openvpn_accounts SET used_bytes=used_bytes+?,updated_at=? WHERE username=?",
+                                  (client["rx_bytes"] + client["tx_bytes"], now, client["username"]))
+                        updates += 1
+
+            # Do not infer disconnects from an unavailable status file. When
+            # status is readable, retain newly-created rows for a short grace.
+            active = c.execute("SELECT * FROM openvpn_sessions WHERE ended_at IS NULL").fetchall()
+            for row in active:
+                if row["session_key"] not in clients and now - row["last_seen_at"] > SESSION_MISSING_GRACE:
+                    c.execute("UPDATE openvpn_sessions SET ended_at=? WHERE id=? AND ended_at IS NULL",
+                              (now, row["id"]))
+
         accounts = c.execute("""SELECT username,expires_at,quota_bytes,used_bytes
             FROM openvpn_accounts WHERE enabled=1""").fetchall()
-        blocked = c.execute("""SELECT DISTINCT s.username FROM openvpn_sessions s
-            LEFT JOIN openvpn_accounts a ON a.username=s.username
-            WHERE s.ended_at IS NULL AND (a.username IS NULL OR a.enabled=0)""").fetchall()
         disabled = []
         for account in accounts:
             expired = account["expires_at"] is not None and account["expires_at"] <= now
@@ -370,6 +375,11 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
                 c.execute("UPDATE openvpn_accounts SET enabled=0,updated_at=? WHERE username=? AND enabled=1",
                           (now, account["username"]))
                 disabled.append(account["username"])
+        blocked = c.execute("""SELECT DISTINCT s.username FROM openvpn_sessions s
+            LEFT JOIN openvpn_accounts a ON a.username=s.username
+            WHERE s.ended_at IS NULL AND (a.username IS NULL OR a.enabled=0)""").fetchall()
+
+    # Retry management disconnects even when the status file is unreadable.
     disconnect = sorted(set(disabled + [row["username"] for row in blocked]))
     disconnected = []
     for username in disconnect:
@@ -377,7 +387,6 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
             disconnected.append(username)
     return {"counter_updates": updates, "disabled_accounts": disabled,
             "disconnected_accounts": disconnected}
-
 
 def main():
     import os
