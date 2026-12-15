@@ -63,6 +63,6 @@ MULTI-X is a new standalone deployment intended for a clean, dedicated server. T
 
 ## WireGuard site-to-site tunnel (initial implementation)
 
-The panel can create, inspect, and delete a WireGuard interface through the root-only engine. Private keys remain on the local server with mode 0600; only public keys are returned. The current version supports one peer per interface and explicit non-default routes. Provider firewall opening, LAN forwarding policy, NAT, multi-peer management, and real two-server acceptance testing remain outstanding.
+The panel can create, inspect, and delete a WireGuard interface through the root-only engine. Private keys remain on the local server with mode 0600; only public keys are returned. It supports one peer per interface, ordinary explicit routes, and an IPv4 source-policy mode for routing a selected L2TP client subnet through the peer without changing the local server's main default route. Remote-side forwarding/NAT still requires explicit configuration; provider firewall opening, multi-peer management, and real two-server acceptance testing remain outstanding.
 
 See [docs/WIREGUARD-SITE-TO-SITE.md](docs/WIREGUARD-SITE-TO-SITE.md) for setup steps and limitations.
