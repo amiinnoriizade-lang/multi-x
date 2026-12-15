@@ -159,6 +159,15 @@ class OpenVPNEngineTests(unittest.TestCase):
             ended = c.execute("SELECT ended_at FROM openvpn_sessions").fetchone()[0]
         self.assertIsNone(ended)
 
+    def test_disabled_session_is_disconnected_even_if_status_file_is_missing(self):
+        self.create()
+        ov.session_connect(self.db, "client1", "198.51.100.10", 40001)
+        ov.set_enabled(self.db, "client1", False)
+        with patch.object(ov, "disconnect_user", return_value=True) as kill:
+            result = ov.poll_accounting(self.db, str(self.status), "/run/fake.sock")
+        self.assertEqual(result["disconnected_accounts"], ["client1"])
+        kill.assert_called_once_with("/run/fake.sock", "client1")
+
     def test_stale_sessions_are_closed_after_status_grace(self):
         self.create()
         ov.session_connect(self.db, "client1", "198.51.100.10", 40001, now=10)
