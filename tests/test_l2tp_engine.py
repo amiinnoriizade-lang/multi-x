@@ -866,6 +866,41 @@ class L2TPEngineTests(unittest.TestCase):
         self.assertIsNone(ended)
         self.assertTrue((self.online / "ppp55").exists())
 
+    def test_delayed_down_hook_for_same_username_cannot_close_reused_interface(self):
+        create_account(self.db, self.chap, "x" * 40, "same_peer")
+        sysroot = Path(self.tmp.name) / "sys-same-peer"
+        stats = sysroot / "ppp57" / "statistics"
+        stats.mkdir(parents=True)
+        rx, tx = stats / "rx_bytes", stats / "tx_bytes"
+        rx.write_text("0")
+        tx.write_text("0")
+        session_up(self.db, str(self.online), "same_peer", "ppp57",
+                   sysfs_dir=str(sysroot), pppd_pid=61001)
+        rx.write_text("1")
+        tx.write_text("2")
+        session_up(self.db, str(self.online), "same_peer", "ppp57",
+                   sysfs_dir=str(sysroot), pppd_pid=61002)
+
+        session_down(self.db, str(self.online), "ppp57", sysfs_dir=str(sysroot),
+                     username="same_peer", pppd_pid=61001)
+        with __import__("sqlite3").connect(self.db) as conn:
+            active = conn.execute(
+                "SELECT username,ended_at,ppp_pid FROM vpn_sessions WHERE iface='ppp57' AND ended_at IS NULL"
+            ).fetchone()
+        self.assertEqual(active[0], "same_peer")
+        self.assertIsNone(active[1])
+        self.assertEqual(active[2], 61002)
+        self.assertTrue((self.online / "ppp57").exists())
+
+        session_down(self.db, str(self.online), "ppp57", sysfs_dir=str(sysroot),
+                     username="same_peer", pppd_pid=61002)
+        with __import__("sqlite3").connect(self.db) as conn:
+            ended = conn.execute(
+                "SELECT ended_at FROM vpn_sessions WHERE iface='ppp57' AND ppp_pid=61002"
+            ).fetchone()[0]
+        self.assertIsNotNone(ended)
+        self.assertFalse((self.online / "ppp57").exists())
+
     def test_delayed_old_peer_down_hook_cannot_close_reused_interface(self):
         create_account(self.db, self.chap, "x" * 40, "old_peer")
         create_account(self.db, self.chap, "x" * 40, "new_peer")
