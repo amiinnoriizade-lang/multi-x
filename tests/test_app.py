@@ -341,5 +341,51 @@ class PanelTests(unittest.TestCase):
         self.assertTrue(any(x["action"] == "admin_login" for x in response.json()["events"]))
 
 
+    def test_paid_renewal_order_keeps_customer_vpn_username(self):
+        customer = sales_engine.upsert_customer(app.DB_PATH, "renewal-telegram", "renewalbuyer", "Renewal Buyer")
+        plan = sales_engine.create_plan(app.DB_PATH, "Renewal plan", 30, 2_000_000_000, 250000, "IRR")
+        original = sales_engine.create_order(app.DB_PATH, customer["id"], plan["id"], "gateway")
+        sales_engine.mark_gateway_paid(app.DB_PATH, original["id"], "test", "renewal-original-paid", True)
+        sales_engine.claim_fulfillment(app.DB_PATH, original["id"])
+        username = "existing-renewal-account"
+        l2tp_engine.create_account(app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
+            username, int(__import__("time").time()) + 86400, 1_000_000_000, "original-password")
+        sales_engine.mark_fulfilled(app.DB_PATH, original["id"], username)
+        created = self.client.post("/api/sales/orders", headers=self.headers(), json={
+            "customer_id": customer["id"], "plan_id": plan["id"],
+            "payment_method": "card_transfer", "renew_username": username
+        })
+        self.assertEqual(created.status_code, 200, created.text)
+        order_id = created.json()["order"]["id"]
+        self.assertEqual(created.json()["order"]["renew_username"], username)
+        receipt = self.client.post(f"/api/sales/orders/{order_id}/receipt",
+            headers=self.headers(), files={"receipt": ("receipt.png",
+                bytes.fromhex("89504e470d0a1a0a") + b"receipt", "image/png")})
+        self.assertEqual(receipt.status_code, 200, receipt.text)
+        with patch.object(app.privileged_client, "request", side_effect=self.fake_engine):
+            approved = self.client.post(f"/api/sales/orders/{order_id}/approve", headers=self.headers())
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertEqual(approved.json()["username"], username)
+        self.assertTrue(approved.json()["password"])
+        self.assertTrue(approved.json()["renewal"])
+        self.assertEqual(sales_engine.get_order(app.DB_PATH, order_id)["vpn_username"], username)
+        self.assertEqual(len(sales_engine.customer_accounts(app.DB_PATH, customer["id"])), 1)
+
+    def test_order_api_rejects_renewal_of_another_customers_account(self):
+        first = sales_engine.upsert_customer(app.DB_PATH, "owner-1", "owner1", "Owner")
+        second = sales_engine.upsert_customer(app.DB_PATH, "owner-2", "owner2", "Not owner")
+        plan = sales_engine.create_plan(app.DB_PATH, "Ownership plan", 30, None, 1000, "IRR")
+        original = sales_engine.create_order(app.DB_PATH, first["id"], plan["id"], "gateway")
+        sales_engine.mark_gateway_paid(app.DB_PATH, original["id"], "test", "owner-original-paid", True)
+        sales_engine.claim_fulfillment(app.DB_PATH, original["id"])
+        l2tp_engine.create_account(app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
+            "private-owner-account", int(__import__("time").time()) + 86400, None, "owner-password")
+        sales_engine.mark_fulfilled(app.DB_PATH, original["id"], "private-owner-account")
+        denied = self.client.post("/api/sales/orders", headers=self.headers(), json={
+            "customer_id": second["id"], "plan_id": plan["id"],
+            "payment_method": "card_transfer", "renew_username": "private-owner-account"
+        })
+        self.assertEqual(denied.status_code, 400)
+
 if __name__ == "__main__":
     unittest.main()

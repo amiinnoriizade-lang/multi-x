@@ -48,10 +48,84 @@ async def show_plans(update, context):
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.pop("renew_username", None)
     user = update.effective_user
     sales_engine.upsert_customer(DB, str(user.id), user.username, user.full_name or "")
     await update.message.reply_text("به فروشگاه MULTI-X خوش آمدید.")
     await show_plans(update, context)
+
+
+async def renew_accounts(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = str(update.effective_user.id)
+    with sales_engine.connect(DB) as conn:
+        customer = conn.execute("SELECT id FROM customers WHERE telegram_id=?", (user_id,)).fetchone()
+    if not customer:
+        await update.message.reply_text("هنوز حسابی برای تمدید ندارید. ابتدا /start را بزنید.")
+        return
+    accounts = sales_engine.customer_accounts(DB, customer["id"])
+    unique = {}
+    for account in accounts:
+        unique.setdefault(account["username"], account)
+    if not unique:
+        await update.message.reply_text("سرویس تحویل‌شده‌ای برای تمدید پیدا نشد.")
+        return
+    keyboard = []
+    for account in unique.values():
+        status = "فعال" if account["enabled"] else "غیرفعال"
+        keyboard.append([InlineKeyboardButton(
+            f'{account["username"]} · {status}',
+            callback_data=f'renewacct:{account["order_id"]}')])
+    await update.message.reply_text("سرویسی را که می‌خواهید تمدید کنید انتخاب کنید:",
+                                    reply_markup=InlineKeyboardMarkup(keyboard))
+
+
+async def choose_renewal_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    try:
+        original_order_id = int(query.data.split(":", 1)[1])
+        user_id = str(query.from_user.id)
+        with sales_engine.connect(DB) as conn:
+            customer = conn.execute("SELECT id FROM customers WHERE telegram_id=?", (user_id,)).fetchone()
+        if not customer:
+            raise sales_engine.SalesError("Customer not found")
+        accounts = sales_engine.customer_accounts(DB, customer["id"])
+        account = next((x for x in accounts if int(x["order_id"]) == original_order_id), None)
+        if not account:
+            raise sales_engine.SalesError("این سرویس متعلق به حساب شما نیست یا دیگر موجود نیست.")
+        context.user_data["renew_username"] = account["username"]
+        plans = sales_engine.list_plans(DB, active_only=True)
+        if not plans:
+            raise sales_engine.SalesError("فعلاً بسته فعالی برای فروش وجود ندارد.")
+        keyboard = []
+        for plan in plans:
+            quota = "نامحدود" if not plan["quota_bytes"] else f'{plan["quota_bytes"] / 1024**3:g} GB'
+            label = f'{plan["name"]} | {plan["duration_days"]} روز | {quota} | {plan["price_minor"]:,} {plan["currency"]}'
+            keyboard.append([InlineKeyboardButton(label[:60], callback_data=f'renewplan:{plan["id"]}')])
+        await query.edit_message_text(
+            f'تمدید سرویس {account["username"]}\nبسته تمدید را انتخاب کنید:',
+            reply_markup=InlineKeyboardMarkup(keyboard))
+    except (ValueError, sales_engine.SalesError) as exc:
+        await query.edit_message_text(f"امکان ادامه تمدید نیست: {str(exc)[:180]}")
+
+
+async def choose_renewal_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    if not context.user_data.get("renew_username"):
+        await query.edit_message_text("ابتدا با دستور /renew سرویس را انتخاب کنید.")
+        return
+    try:
+        plan_id = int(query.data.split(":", 1)[1])
+        context.user_data["selected_plan"] = plan_id
+        buttons = [[InlineKeyboardButton("کارت‌به‌کارت", callback_data=f"pay:card:{plan_id}")]]
+        if os.environ.get("MULTIX_ZARINPAL_MERCHANT_ID"):
+            buttons.append([InlineKeyboardButton("درگاه آنلاین", callback_data=f"pay:gateway:{plan_id}")])
+        await query.edit_message_text(
+            f'روش پرداخت برای تمدید {context.user_data["renew_username"]} را انتخاب کنید:',
+            reply_markup=InlineKeyboardMarkup(buttons))
+    except ValueError:
+        await query.edit_message_text("بسته انتخاب‌شده معتبر نیست.")
 
 
 async def choose_plan(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -75,17 +149,21 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user = query.from_user
         customer = sales_engine.upsert_customer(DB, str(user.id), user.username, user.full_name or "")
         payment_method = "card_transfer" if method == "card" else "gateway"
-        order = sales_engine.create_order(DB, customer["id"], plan_id, payment_method)
+        renew_username = context.user_data.get("renew_username")
+        order = sales_engine.create_order(DB, customer["id"], plan_id, payment_method,
+                                          renew_username=renew_username)
+        context.user_data.pop("renew_username", None)
         if method == "card":
             context.user_data["pending_order"] = order["id"]
             card_number, card_holder, bank_name = card_details()
             details = (
                 f'سفارش شماره {order["id"]} ثبت شد و در انتظار پرداخت است.\n'
-                f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
-                f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
-                f'به نام: {card_holder or "—"}\n'
-                f'بانک: {bank_name or "—"}\n\n'
-                "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
+                + (f'تمدید سرویس: {renew_username}\n' if renew_username else '')
+                + f'مبلغ: {order["amount_minor"]:,} {order["currency"]}\n'
+                + f'شماره کارت: {card_number or "هنوز توسط مدیر تنظیم نشده"}\n'
+                + f'به نام: {card_holder or "—"}\n'
+                + f'بانک: {bank_name or "—"}\n\n'
+                + "پس از کارت‌به‌کارت، تصویر رسید را همین‌جا ارسال کنید."
             )
             await query.edit_message_text(details)
         else:
@@ -99,7 +177,8 @@ async def choose_payment(update: Update, context: ContextTypes.DEFAULT_TYPE):
             keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("پرداخت آنلاین", url=result["payment_url"])]])
             await query.edit_message_text(
                 f'سفارش شماره {order["id"]} · مبلغ {order["amount_minor"]:,} {order["currency"]}\n'
-                "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
+                + (f'تمدید سرویس: {renew_username}\n' if renew_username else '')
+                + "برای پرداخت به درگاه امن بروید:", reply_markup=keyboard)
     except (ValueError, sales_engine.SalesError, gateway.GatewayError) as exc:
         await query.edit_message_text(f"امکان ثبت سفارش نیست: {str(exc)[:180]}")
 
@@ -256,8 +335,11 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("myorders", my_orders))
     app.add_handler(CommandHandler("myaccount", my_account))
+    app.add_handler(CommandHandler("renew", renew_accounts))
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CallbackQueryHandler(choose_plan, pattern=r"^plan:"))
+    app.add_handler(CallbackQueryHandler(choose_renewal_account, pattern=r"^renewacct:"))
+    app.add_handler(CallbackQueryHandler(choose_renewal_plan, pattern=r"^renewplan:"))
     app.add_handler(CallbackQueryHandler(choose_payment, pattern=r"^pay:"))
     app.add_handler(CallbackQueryHandler(review_order, pattern=r"^(approve|reject):"))
     app.add_handler(MessageHandler(filters.PHOTO, receive_receipt))
