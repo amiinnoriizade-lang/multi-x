@@ -15,7 +15,7 @@ def main():
         if len(lines) != 2:
             raise SystemExit(1)
         username, password = lines[0], lines[1]
-        db = os.environ.get("MULTIX_OPENVPN_DB", "/var/lib/multi-x/openvpn/openvpn.sqlite3")
+        db = os.environ.get("MULTIX_OPENVPN_DB", "/var/lib/multi-x-openvpn/openvpn.sqlite3")
         if not openvpn_engine.authenticate(db, username, password):
             raise SystemExit(1)
     except (OSError, UnicodeError, openvpn_engine.OpenVPNError):
