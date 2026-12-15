@@ -194,10 +194,14 @@ def renew_account(db_path, username, add_days, quota_bytes=None, reset_usage=Fal
     now = int(time.time())
     with connect(db_path) as c:
         c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT expires_at,quota_bytes,used_bytes FROM openvpn_accounts WHERE username=?",
+        row = c.execute("SELECT expires_at,quota_bytes,used_bytes,enabled FROM openvpn_accounts WHERE username=?",
                         (username,)).fetchone()
         if not row:
             raise OpenVPNError("OpenVPN account not found")
+        if not row["enabled"] and c.execute(
+            "SELECT 1 FROM openvpn_sessions WHERE username=? AND ended_at IS NULL", (username,)
+        ).fetchone():
+            raise OpenVPNError("A disabled account still has a session disconnecting; retry after it ends")
         expiry = max(now, row["expires_at"] or now) + add_days * 86400
         next_quota = None if clear_quota else (row["quota_bytes"] if quota_bytes is None else quota_bytes)
         next_used = 0 if reset_usage else row["used_bytes"]
