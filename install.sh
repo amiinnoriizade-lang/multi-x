@@ -230,6 +230,97 @@ install -m 0750 scripts/multix-ppp-up /etc/ppp/ip-up.d/99-multix
 install -m 0750 scripts/multix-ppp-down /etc/ppp/ip-down.d/99-multix
 install -m 0755 scripts/multix-l2tp-diagnose /usr/local/sbin/multi-x-l2tp-diagnose
 
+# OpenVPN certificate material and server configuration.
+OPENVPN_DIR=/etc/multi-x/openvpn
+install -d -o root -g multix -m 0750 "$OPENVPN_DIR"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$OPENVPN_DIR/ca.key"
+openssl req -x509 -new -key "$OPENVPN_DIR/ca.key" -sha256 -days 3650 \
+  -subj "/CN=MULTI-X OpenVPN CA" \
+  -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -out "$OPENVPN_DIR/ca.crt"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$OPENVPN_DIR/server.key"
+openssl req -new -key "$OPENVPN_DIR/server.key" -subj "/CN=$DOMAIN" -out "$OPENVPN_DIR/server.csr"
+cat > "$OPENVPN_DIR/server.ext" <<EOF
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:$DOMAIN,IP:$SERVER_IP
+EOF
+openssl x509 -req -in "$OPENVPN_DIR/server.csr" -CA "$OPENVPN_DIR/ca.crt" \
+  -CAkey "$OPENVPN_DIR/ca.key" -CAcreateserial -out "$OPENVPN_DIR/server.crt" \
+  -days 825 -sha256 -extfile "$OPENVPN_DIR/server.ext"
+rm -f "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
+openvpn --genkey secret "$OPENVPN_DIR/ta.key"
+chown root:multix "$OPENVPN_DIR" "$OPENVPN_DIR"/*
+chmod 0750 "$OPENVPN_DIR"
+chmod 0640 "$OPENVPN_DIR/ca.crt" "$OPENVPN_DIR/server.crt" "$OPENVPN_DIR/server.key" "$OPENVPN_DIR/ta.key"
+cat > "$OPENVPN_DIR/server.conf" <<EOF
+port 1194
+proto udp4
+dev tun0
+topology subnet
+server 10.8.0.0 255.255.255.0
+ifconfig-pool-persist /var/lib/multi-x/openvpn-ipp.txt 600
+ca $OPENVPN_DIR/ca.crt
+cert $OPENVPN_DIR/server.crt
+key $OPENVPN_DIR/server.key
+dh none
+ecdh-curve prime256v1
+tls-crypt $OPENVPN_DIR/ta.key
+tls-version-min 1.2
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+auth SHA256
+verify-client-cert none
+username-as-common-name
+duplicate-cn
+script-security 2
+auth-user-pass-verify /opt/multi-x/scripts/multix-openvpn-auth via-file
+client-connect /opt/multi-x/scripts/multix-openvpn-connect
+client-disconnect /opt/multi-x/scripts/multix-openvpn-disconnect
+max-clients 250
+keepalive 10 60
+persist-key
+persist-tun
+user multix
+group multix
+status /run/multi-x/openvpn/status.log 1
+status-version 2
+management /run/multi-x/openvpn/mgmt.sock unix
+push "redirect-gateway def1"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 8.8.8.8"
+explicit-exit-notify 1
+verb 3
+EOF
+chown root:multix "$OPENVPN_DIR/server.conf"
+chmod 0640 "$OPENVPN_DIR/server.conf"
+chmod 0750 scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/multix-openvpn-disconnect
+{
+  cat <<EOF
+client
+dev tun
+proto udp4
+remote $DOMAIN 1194
+resolv-retry infinite
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+auth-user-pass
+auth-nocache
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+verb 3
+<ca>
+EOF
+  cat "$OPENVPN_DIR/ca.crt"
+  printf '</ca>\n<tls-crypt>\n'
+  cat "$OPENVPN_DIR/ta.key"
+  printf '</tls-crypt>\n'
+} > "$OPENVPN_DIR/client-template.ovpn"
+chown root:multix "$OPENVPN_DIR/client-template.ovpn"
+chmod 0640 "$OPENVPN_DIR/client-template.ovpn"
+
 cat > /etc/sysctl.d/90-multi-x.conf <<'EOF'
 net.ipv4.ip_forward=1
 EOF
