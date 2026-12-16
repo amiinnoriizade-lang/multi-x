@@ -86,15 +86,15 @@ case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required.
 for svc in xl2tpd openvpn openvpn-server@server; do
   systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; stop and inspect the existing VPN service before installing."
 done
-if systemctl is-active --quiet strongswan-starter 2>/dev/null; then
-  if grep -Eq '^[[:space:]]*conn[[:space:]]+[^#[:space:]]+' /etc/ipsec.conf 2>/dev/null ||
-     grep -Eq '^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*(PSK|RSA|EAP)' /etc/ipsec.secrets 2>/dev/null; then
-    die "strongswan-starter is active with configured IPsec connections; refusing to overwrite an existing VPN."
-  fi
-  echo "[INFO] strongswan-starter is active but no configured IPsec connection was found; treating it as a package-started default service."
+if grep -Eq '^[[:space:]]*conn[[:space:]]+[^#[:space:]]+' /etc/ipsec.conf 2>/dev/null ||
+   grep -Eq '^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*(PSK|RSA|EAP)' /etc/ipsec.secrets 2>/dev/null; then
+  die "Existing configured IPsec connections/secrets found; refusing to overwrite an existing VPN."
 fi
-if [[ -e /etc/xl2tpd/xl2tpd.conf ]] && grep -Eq '^[[:space:]]*\[[^]]+\]' /etc/xl2tpd/xl2tpd.conf 2>/dev/null; then
-  grep -Eq '^[[:space:]]*\[lns[[:space:]]*\]' /etc/xl2tpd/xl2tpd.conf || die "Existing xl2tpd configuration found; refusing to overwrite it."
+if systemctl is-active --quiet strongswan-starter 2>/dev/null; then
+  echo "[INFO] strongswan-starter is active without configured connections; treating it as package-started default."
+fi
+if [[ -e /etc/xl2tpd/xl2tpd.conf ]] && grep -Eiq '^[[:space:]]*(ip range|local ip|pppoptfile|require chap|require pap|refuse chap|refuse pap)[[:space:]]*=' /etc/xl2tpd/xl2tpd.conf; then
+  die "Existing configured xl2tpd settings found; refusing to overwrite an existing VPN."
 fi
 [[ ! -e /etc/multi-x/openvpn ]] || die "/etc/multi-x/openvpn exists; refusing to overwrite MULTI-X OpenVPN configuration."
 [[ ! -e /etc/multi-x/multi-x.env ]] || die "Existing MULTI-X configuration found; refusing to overwrite it."
