@@ -79,12 +79,25 @@ exec 3</dev/tty
 case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required." ;; esac
 [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Only amd64 is supported."
 
-for svc in strongswan-starter xl2tpd openvpn openvpn-server@server; do
-  systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; use a clean dedicated VPS."
+# Package post-install scripts can auto-start VPN daemons and create stock
+# configuration files. Do not mistake those package defaults for a pre-existing
+# VPN deployment. Refuse only when there are signs of an actual configured
+# service or an existing MULTI-X installation.
+for svc in xl2tpd openvpn openvpn-server@server; do
+  systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; stop and inspect the existing VPN service before installing."
 done
-for file in /etc/ipsec.conf /etc/ipsec.secrets /etc/xl2tpd/xl2tpd.conf /etc/ppp/options.xl2tpd /etc/multi-x/openvpn; do
-  [[ ! -e "$file" ]] || die "$file exists; refusing to overwrite VPN configuration."
-done
+if systemctl is-active --quiet strongswan-starter 2>/dev/null; then
+  if grep -Eq '^[[:space:]]*conn[[:space:]]+[^#[:space:]]+' /etc/ipsec.conf 2>/dev/null ||
+     grep -Eq '^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*(PSK|RSA|EAP)' /etc/ipsec.secrets 2>/dev/null; then
+    die "strongswan-starter is active with configured IPsec connections; refusing to overwrite an existing VPN."
+  fi
+  echo "[INFO] strongswan-starter is active but no configured IPsec connection was found; treating it as a package-started default service."
+fi
+if [[ -e /etc/xl2tpd/xl2tpd.conf ]] && grep -Eq '^[[:space:]]*\[[^]]+\]' /etc/xl2tpd/xl2tpd.conf 2>/dev/null; then
+  grep -Eq '^[[:space:]]*\[lns[[:space:]]*\]' /etc/xl2tpd/xl2tpd.conf || die "Existing xl2tpd configuration found; refusing to overwrite it."
+fi
+[[ ! -e /etc/multi-x/openvpn ]] || die "/etc/multi-x/openvpn exists; refusing to overwrite MULTI-X OpenVPN configuration."
+[[ ! -e /etc/multi-x/multi-x.env ]] || die "Existing MULTI-X configuration found; refusing to overwrite it."
 check_l2tp_subnet_is_free
 check_firewall_is_clean
 ip link show tun0 >/dev/null 2>&1 && die "tun0 already exists; refusing to overwrite an existing OpenVPN tunnel."
