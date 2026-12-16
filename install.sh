@@ -83,9 +83,17 @@ case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required.
 # configuration files. Do not mistake those package defaults for a pre-existing
 # VPN deployment. Refuse only when there are signs of an actual configured
 # service or an existing MULTI-X installation.
-for svc in openvpn openvpn-server@server; do
-  systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; stop and inspect the existing VPN service before installing."
-done
+# On Ubuntu/Debian, openvpn.service is a package umbrella unit and may
+# report "active" even when no VPN server instance is running. Do not treat
+# that unit as an existing deployment. Only reject active per-instance units.
+while read -r svc _; do
+  [[ -n "$svc" ]] || continue
+  case "$svc" in
+    openvpn@*.service|openvpn-server@*.service)
+      die "$svc is active; stop and inspect the existing VPN instance before installing."
+      ;;
+  esac
+done < <(systemctl list-units --type=service --state=active --no-legend 'openvpn@*.service' 'openvpn-server@*.service' 2>/dev/null || true)
 if grep -Eq '^[[:space:]]*conn[[:space:]]+[^#[:space:]]+' /etc/ipsec.conf 2>/dev/null ||
    grep -Eq '^[[:space:]]*[^#[:space:]][^:]*:[[:space:]]*(PSK|RSA|EAP)' /etc/ipsec.secrets 2>/dev/null; then
   die "Existing configured IPsec connections/secrets found; refusing to overwrite an existing VPN."
