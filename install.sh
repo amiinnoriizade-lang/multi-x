@@ -151,7 +151,13 @@ DOMAIN_IP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1 {print $1}')
 
 APP_DIR=/opt/multi-x
 [[ ! -e "$APP_DIR" ]] || die "$APP_DIR already exists; refusing to overwrite."
+# The installer starts with umask 077 to protect secrets, but that umask must
+# not make the application checkout or virtualenv inaccessible/non-executable.
+# Use a normal software-tree umask while cloning and building the venv; restore
+# the restrictive umask before creating credentials and private configuration.
+umask 022
 git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
+chmod 0755 "$APP_DIR"
 cd "$APP_DIR"
 getent group multix >/dev/null 2>&1 || groupadd --system multix
 id multix >/dev/null 2>&1 || useradd --system --gid multix --no-create-home --shell /usr/sbin/nologin multix
@@ -171,8 +177,16 @@ install -d -o root -g multix -m 0750 /run/l2tp-online
 install -m 0644 "$APP_DIR/systemd/multi-x.conf" /etc/tmpfiles.d/multi-x.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/multi-x.conf
 python3 -m venv "$APP_DIR/.venv"
-"$APP_DIR/.venv/bin/pip" install --upgrade pip
-"$APP_DIR/.venv/bin/pip" install -r requirements.txt
+# Ensure the interpreter and scripts remain executable even on hosts whose
+# filesystem/umask defaults interfere with venv's copied interpreter.
+chmod 0755 "$APP_DIR/.venv" "$APP_DIR/.venv/bin"
+chmod 0755 "$APP_DIR/.venv/bin/python" "$APP_DIR/.venv/bin/python3" "$APP_DIR/.venv/bin/python3.12" 2>/dev/null || true
+"$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
+"$APP_DIR/.venv/bin/python" -m pip install -r requirements.txt
+# Runtime services use the unprivileged multix account; make code and venv
+# traversable/readable without exposing generated secrets (stored under /etc).
+chmod -R a+rX "$APP_DIR"
+umask 077
 
 SESSION_SECRET=$(openssl rand -hex 48)
 ADMIN_PASSWORD=$(openssl rand -base64 30 | tr -d '/+=' | cut -c1-32)
