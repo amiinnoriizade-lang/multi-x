@@ -59,8 +59,14 @@ check_firewall_is_clean(){
   if command -v iptables-save >/dev/null 2>&1 && iptables-save 2>/dev/null | grep -qE '^-A '; then
     die "Existing iptables rules were found; installer will not modify an existing firewall policy."
   fi
-  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -Eq '^[[:space:]]+(ip|ip6|tcp|udp|iif|oif|ct|meta|counter|limit|accept|drop|reject|jump|goto|masquerade|dnat|snat)([[:space:]]|$)'; then
-    die "Existing nftables rules were found; installer will not modify an existing firewall policy."
+  # A host may have provider-managed nftables rules (for example, an
+  # outbound-abuse guard). Their mere presence is not a reason to abort:
+  # this installer adds only explicitly tagged MULTI-X rules via
+  # iptables-nft and never flushes or replaces the native nftables ruleset.
+  # Keep the existing UFW/firewalld/nftables-service and iptables checks
+  # above as hard stops; report native rules so the operator is informed.
+  if command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -q .; then
+    echo "[INFO] Existing native nftables rules detected; preserving them and adding only MULTI-X-tagged rules."
   fi
 }
 escape_ipsec_psk(){ printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
