@@ -89,7 +89,21 @@ done
 echo "MULTI-X clean-server installer"
 read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN <&3
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" == *.* ]] || die "A valid fully-qualified domain is required."
-if getent ahostsv6 "$DOMAIN" 2>/dev/null | awk '{print $1}' | grep -q .; then
+# glibc getent ahostsv6 may return IPv4 A records as IPv4-mapped
+# IPv6 addresses (::ffff:a.b.c.d). Those are not DNS AAAA records.
+# Reject only native IPv6 answers; do not mistake mapped IPv4 for AAAA.
+if getent ahostsv6 "$DOMAIN" 2>/dev/null | awk '{print $1}' | python3 -c '
+import ipaddress
+import sys
+for value in sys.stdin:
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError:
+        continue
+    if address.version == 6 and address.ipv4_mapped is None:
+        raise SystemExit(0)
+raise SystemExit(1)
+'; then
   die "An AAAA record exists for $DOMAIN, but this installer configures IPv4 only. Remove the AAAA record before continuing."
 fi
 read -r -p "Let's Encrypt email: " EMAIL <&3
