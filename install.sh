@@ -83,7 +83,7 @@ case "$VERSION_ID" in 22.04|24.04) ;; *) die "Ubuntu 22.04 or 24.04 is required.
 # configuration files. Do not mistake those package defaults for a pre-existing
 # VPN deployment. Refuse only when there are signs of an actual configured
 # service or an existing MULTI-X installation.
-for svc in xl2tpd openvpn openvpn-server@server; do
+for svc in openvpn openvpn-server@server; do
   systemctl is-active --quiet "$svc" 2>/dev/null && die "$svc is active; stop and inspect the existing VPN service before installing."
 done
 if grep -Eq '^[[:space:]]*conn[[:space:]]+[^#[:space:]]+' /etc/ipsec.conf 2>/dev/null ||
@@ -93,8 +93,19 @@ fi
 if systemctl is-active --quiet strongswan-starter 2>/dev/null; then
   echo "[INFO] strongswan-starter is active without configured connections; treating it as package-started default."
 fi
-if [[ -e /etc/xl2tpd/xl2tpd.conf ]] && grep -Eiq '^[[:space:]]*(ip range|local ip|pppoptfile|require chap|require pap|refuse chap|refuse pap)[[:space:]]*=' /etc/xl2tpd/xl2tpd.conf; then
+if [[ -e /etc/xl2tpd/xl2tpd.conf ]] && {
+  grep -Eiq '^[[:space:]]*(ip range|local ip|pppoptfile|require chap|require pap|refuse chap|refuse pap)[[:space:]]*=' /etc/xl2tpd/xl2tpd.conf ||
+  grep -Eiq '^[[:space:]]*\[(lns|lac)([[:space:]]|])' /etc/xl2tpd/xl2tpd.conf
+}; then
   die "Existing configured xl2tpd settings found; refusing to overwrite an existing VPN."
+fi
+# xl2tpd may be auto-started by its Debian package after an earlier interrupted
+# install. If it has no LNS/LAC configuration, it is only the package default;
+# stop it so the UDP 1701 availability check is meaningful. A configured
+# instance is rejected above and is never stopped here.
+if systemctl is-active --quiet xl2tpd 2>/dev/null; then
+  echo "[INFO] xl2tpd is active without an LNS/LAC configuration; stopping package-default daemon for installation."
+  systemctl stop xl2tpd
 fi
 [[ ! -e /etc/multi-x/openvpn ]] || die "/etc/multi-x/openvpn exists; refusing to overwrite MULTI-X OpenVPN configuration."
 [[ ! -e /etc/multi-x/multi-x.env ]] || die "Existing MULTI-X configuration found; refusing to overwrite it."
