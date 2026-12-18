@@ -329,8 +329,10 @@ EOF
 openssl x509 -req -in "$OPENVPN_DIR/server.csr" -CA "$OPENVPN_DIR/ca.crt" \
   -CAkey "$OPENVPN_DIR/ca.key" -CAcreateserial -out "$OPENVPN_DIR/server.crt" \
   -days 3650 -sha256 -extfile "$OPENVPN_DIR/server.ext"
-chown root:root "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.key"
-chmod 0600 "$OPENVPN_DIR/ca.key" "$OPENVPN_DIR/server.key"
+chown root:root "$OPENVPN_DIR/ca.key"
+chmod 0600 "$OPENVPN_DIR/ca.key"
+chown root:multix-openvpn "$OPENVPN_DIR/server.key"
+chmod 0640 "$OPENVPN_DIR/server.key"
 rm -f "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
 openvpn --genkey secret "$OPENVPN_DIR/ta.key"
 chown root:multix-openvpn "$OPENVPN_DIR" "$OPENVPN_DIR"/*
@@ -364,8 +366,6 @@ max-clients 250
 keepalive 10 60
 persist-key
 persist-tun
-user multi-x-openvpn
-group multix-openvpn
 status /run/multi-x-openvpn/status.log 1
 status-version 2
 management /run/multi-x-openvpn/mgmt.sock unix
