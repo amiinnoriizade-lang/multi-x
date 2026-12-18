@@ -97,7 +97,7 @@ class OpenVPNConfigSmokeTests(unittest.TestCase):
         self.assertNotRegex(match.group(1), r"(?m)^\s*username-as-common-name\s*$")
         self.assertRegex(match.group(1), r"(?m)^proto tcp-server$")
         self.assertNotRegex(match.group(1), r"(?m)^proto udp4$")
-        self.assertNotRegex(match.group(1), r"(?m)^explicit-exit-notify\\s")
+        self.assertNotRegex(match.group(1), r"(?m)^explicit-exit-notify\s")
         config = match.group(1).replace("$OPENVPN_DIR", str(self.config_dir))
         config = config.replace("/opt/multi-x/scripts", str(self.scripts_dir))
         config = config.replace("/var/lib/multi-x-openvpn", str(self.work))
