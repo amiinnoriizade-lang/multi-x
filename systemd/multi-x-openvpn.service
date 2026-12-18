@@ -24,7 +24,7 @@ ReadWritePaths=/var/lib/multi-x-openvpn /run/multi-x-openvpn
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_DAC_OVERRIDE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_SETPCAP CAP_DAC_OVERRIDE
 AmbientCapabilities=CAP_NET_ADMIN
 
 [Install]
