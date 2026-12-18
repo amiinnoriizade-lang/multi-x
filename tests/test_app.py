@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, AsyncMock
 import l2tp_engine
+import openvpn_engine
 import fulfillment
 import sales_engine
 
@@ -93,6 +94,45 @@ class PanelTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             app.check_login_limit(identity)
         self.assertEqual(getattr(caught.exception, "status_code", None), 429)
+
+    def test_dashboard_aggregates_l2tp_and_openvpn_accounts_and_traffic(self):
+        with app.db() as conn:
+            conn.execute("DELETE FROM vpn_sessions")
+            conn.execute("DELETE FROM vpn_accounts")
+        with openvpn_engine.connect(app.OPENVPN_DB_PATH) as conn:
+            conn.execute("DELETE FROM openvpn_sessions")
+            conn.execute("DELETE FROM openvpn_accounts")
+        l2tp_engine.create_account(
+            app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
+            "dashboard-l2tp", None, None, "l2tp-password"
+        )
+        openvpn_engine.create_account(
+            app.OPENVPN_DB_PATH, "dashboard-openvpn", "openvpn-password"
+        )
+        with app.db() as conn:
+            conn.execute("UPDATE vpn_accounts SET used_bytes=12345 WHERE username='dashboard-l2tp'")
+        with openvpn_engine.connect(app.OPENVPN_DB_PATH) as conn:
+            conn.execute("UPDATE openvpn_accounts SET used_bytes=67890 WHERE username='dashboard-openvpn'")
+        response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200, response.text)
+        payload = response.json()
+        self.assertEqual(payload["accounts_total"], 2)
+        self.assertEqual(payload["traffic_bytes"], 80235)
+        self.assertEqual(payload["stage"], "l2tp-openvpn-accounting")
+
+    def test_dashboard_metrics_returns_real_host_data_and_persists_samples(self):
+        first = self.client.get("/api/dashboard/metrics")
+        self.assertEqual(first.status_code, 200, first.text)
+        payload = first.json()
+        self.assertIn("hostname", payload["server"])
+        self.assertIn("memory_total", payload["server"])
+        self.assertIn("disk_total", payload["server"])
+        self.assertIn("uptime_seconds", payload["server"])
+        self.assertIsInstance(payload["samples"], list)
+        self.assertGreaterEqual(len(payload["samples"]), 1)
+        second = self.client.get("/api/dashboard/metrics")
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(len(second.json()["samples"]), len(payload["samples"]))
 
     def test_health_and_login_session(self):
         self.assertEqual(self.client.get("/health").json()["status"], "ok")

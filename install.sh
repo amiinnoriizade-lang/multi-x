@@ -7,6 +7,8 @@ touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+INSTALL_REF="${MULTIX_INSTALL_REF:-main}"
+[[ "$INSTALL_REF" =~ ^[A-Za-z0-9._/-]+$ && "$INSTALL_REF" != -* && "$INSTALL_REF" != *..* ]] || die "Invalid MULTIX_INSTALL_REF."
 check_l2tp_subnet_is_free(){
   python3 - <<'PY'
 import ipaddress
@@ -149,6 +151,9 @@ read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
 read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
 [[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
+read -r -p "Server location label (optional, e.g. Amsterdam, NL): " SERVER_LOCATION <&3
+SERVER_LOCATION_RE='^[A-Za-z0-9 ,._-]{0,120}$'
+[[ "$SERVER_LOCATION" =~ $SERVER_LOCATION_RE ]] || die "Server location must use simple letters, numbers, spaces or , . _ -."
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
 for port in 80 443; do
   ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
@@ -189,7 +194,7 @@ APP_DIR=/opt/multi-x
 # Use a normal software-tree umask while cloning and building the venv; restore
 # the restrictive umask before creating credentials and private configuration.
 umask 022
-git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
+git clone --depth 1 --single-branch --branch "$INSTALL_REF" https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
 chmod 0755 "$APP_DIR"
 cd "$APP_DIR"
 getent group multix >/dev/null 2>&1 || groupadd --system multix
@@ -233,6 +238,7 @@ MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 MULTIX_ONLINE_DIR=/run/l2tp-online
 MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
 MULTIX_PUBLIC_URL=https://$DOMAIN
+MULTIX_SERVER_LOCATION="$SERVER_LOCATION"
 MULTIX_ZARINPAL_MERCHANT_ID=$ZARINPAL_MERCHANT_ID
 MULTIX_ZARINPAL_SANDBOX=$ZARINPAL_SANDBOX
 MULTIX_TELEGRAM_BOT_TOKEN=$BOT_TOKEN
@@ -508,3 +514,4 @@ echo "Log file:        $LOG"
 echo "L2TP diagnostics: sudo multi-x-l2tp-diagnose"
 echo "Save the admin password and the IPsec PSK you entered securely. The PSK is never printed or written to the install log."
 echo "==========================================================="
+
