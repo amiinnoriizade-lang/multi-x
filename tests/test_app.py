@@ -94,6 +94,20 @@ class PanelTests(unittest.TestCase):
             app.check_login_limit(identity)
         self.assertEqual(getattr(caught.exception, "status_code", None), 429)
 
+    def test_dashboard_metrics_returns_real_host_data_and_persists_samples(self):
+        first = self.client.get("/api/dashboard/metrics")
+        self.assertEqual(first.status_code, 200, first.text)
+        payload = first.json()
+        self.assertIn("hostname", payload["server"])
+        self.assertIn("memory_total", payload["server"])
+        self.assertIn("disk_total", payload["server"])
+        self.assertIn("uptime_seconds", payload["server"])
+        self.assertIsInstance(payload["samples"], list)
+        self.assertGreaterEqual(len(payload["samples"]), 1)
+        second = self.client.get("/api/dashboard/metrics")
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(len(second.json()["samples"]), len(payload["samples"]))
+
     def test_health_and_login_session(self):
         self.assertEqual(self.client.get("/health").json()["status"], "ok")
         me = self.client.get("/api/auth/me")
