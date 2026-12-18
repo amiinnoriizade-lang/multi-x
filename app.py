@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import secrets
+import socket
 import sqlite3
 import time
 from pathlib import Path
@@ -86,6 +87,11 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             identity TEXT NOT NULL, attempted_at INTEGER NOT NULL, succeeded INTEGER NOT NULL
         )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS dashboard_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, sampled_at INTEGER NOT NULL,
+            traffic_bytes INTEGER NOT NULL, online_users INTEGER NOT NULL
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_dashboard_samples_time ON dashboard_samples(sampled_at)")
         # Migrate databases created by the first foundation version.
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(audit_events)")}
         if "details" not in cols:
@@ -248,6 +254,85 @@ def dashboard(request: Request):
     return {"product": "MULTI-X", "stage": "l2tp-accounting-foundation", "username": username,
             "accounts_total": total, "online_sessions": len(online), "traffic_bytes": used,
             "recent_events": [dict(x) for x in events]}
+
+
+def _proc_cpu_times():
+    try:
+        fields = Path("/proc/stat").read_text().splitlines()[0].split()[1:]
+        values = [int(x) for x in fields]
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _server_metrics():
+    cpu1 = _proc_cpu_times()
+    time.sleep(0.10)
+    cpu2 = _proc_cpu_times()
+    cpu = None
+    if cpu1 and cpu2 and cpu2[0] > cpu1[0]:
+        cpu = round(max(0, min(100, 100 * (1 - (cpu2[1]-cpu1[1])/(cpu2[0]-cpu1[0])))), 1)
+    mem = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            k, v = line.split(":", 1)
+            mem[k] = int(v.strip().split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    total = mem.get("MemTotal", 0)
+    used = max(0, total - mem.get("MemAvailable", mem.get("MemFree", 0)))
+    try:
+        disk = __import__("shutil").disk_usage("/")
+    except OSError:
+        disk = None
+    try:
+        uptime = int(float(Path("/proc/uptime").read_text().split()[0]))
+    except (OSError, ValueError, IndexError):
+        uptime = None
+    try:
+        load = [round(float(x), 2) for x in Path("/proc/loadavg").read_text().split()[:3]]
+    except (OSError, ValueError):
+        load = []
+    ip = ""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("1.1.1.1", 53))
+        ip = sock.getsockname()[0]
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return {"hostname": socket.gethostname(), "cpu_percent": cpu,
+        "memory_total": total, "memory_used": used,
+        "memory_percent": round(100*used/total, 1) if total else None,
+        "disk_total": disk.total if disk else 0, "disk_used": disk.used if disk else 0,
+        "disk_free": disk.free if disk else 0,
+        "disk_percent": round(100*disk.used/disk.total, 1) if disk and disk.total else None,
+        "uptime_seconds": uptime, "load_average": load, "local_ip": ip,
+        "location": os.environ.get("MULTIX_SERVER_LOCATION", "").strip() or None}
+
+
+@app.get("/api/dashboard/metrics")
+def dashboard_metrics(request: Request):
+    current_admin(request)
+    now = int(time.time())
+    with db() as conn:
+        l2tp = conn.execute("SELECT COALESCE(SUM(used_bytes),0) n FROM vpn_accounts").fetchone()["n"]
+        last = conn.execute("SELECT sampled_at FROM dashboard_samples ORDER BY sampled_at DESC LIMIT 1").fetchone()
+    with openvpn_engine.connect(OPENVPN_DB_PATH) as conn:
+        ov = conn.execute("SELECT COALESCE(SUM(used_bytes),0) n FROM openvpn_accounts").fetchone()["n"]
+        ov_online = conn.execute("SELECT COUNT(DISTINCT username) n FROM openvpn_sessions WHERE ended_at IS NULL").fetchone()["n"]
+    traffic = int(l2tp) + int(ov)
+    online = len(l2tp_engine.active_sessions(DB_PATH)) + int(ov_online)
+    with db() as conn:
+        if not last or now - int(last["sampled_at"]) >= 60:
+            conn.execute("INSERT INTO dashboard_samples(sampled_at,traffic_bytes,online_users) VALUES(?,?,?)",
+                         (now, traffic, online))
+        conn.execute("DELETE FROM dashboard_samples WHERE sampled_at < ?", (now - 86400,))
+        samples = conn.execute("SELECT sampled_at,traffic_bytes,online_users FROM dashboard_samples WHERE sampled_at>=? ORDER BY sampled_at",
+                               (now - 86400,)).fetchall()
+    return {"server": _server_metrics(), "samples": [dict(x) for x in samples],
+            "sample_interval_seconds": 60, "history_hours": 24}
 
 
 @app.get("/api/settings")
