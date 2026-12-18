@@ -359,6 +359,8 @@ def disconnect_user(management_socket, username, db_path):
         except OSError:
             continue
     return disconnected
+
+
 def poll_accounting(db_path, status_path, management_socket, now=None):
     now = int(time.time()) if now is None else int(now)
     clients = parse_status(status_path)
