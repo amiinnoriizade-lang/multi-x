@@ -176,7 +176,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["client1"])
         self.assertEqual(result["disconnected_accounts"], ["client1"])
         self.assertFalse(ov.authenticate(self.db, "client1", "secret"))
-        kill.assert_called_once_with("/run/fake.sock", "client1")
+        kill.assert_called_once_with("/run/fake.sock", "client1", self.db)
         self.assertEqual(ov.list_accounts(self.db)[0]["used_bytes"], 300)
 
     def test_status_parser_skips_clients_without_valid_remote_address(self):
@@ -206,7 +206,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         with patch.object(ov, "disconnect_user", return_value=True) as kill:
             result = ov.poll_accounting(self.db, str(self.status), "/run/fake.sock")
         self.assertEqual(result["disconnected_accounts"], ["client1"])
-        kill.assert_called_once_with("/run/fake.sock", "client1")
+        kill.assert_called_once_with("/run/fake.sock", "client1", self.db)
 
     def test_recovery_samples_final_status_and_closes_previous_sessions(self):
         self.create()
