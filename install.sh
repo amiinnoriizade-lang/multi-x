@@ -151,7 +151,8 @@ read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
 read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
 read -r -p "Server location label (optional, e.g. Amsterdam, NL): " SERVER_LOCATION <&3
-SERVER_LOCATION_RE='^[A-Za-z0-9 ,._-]{0,120}
+SERVER_LOCATION_RE='^[A-Za-z0-9 ,._-]{0,120}$'
+[[ "$SERVER_LOCATION" =~ $SERVER_LOCATION_RE ]] || die "Server location must use simple letters, numbers, spaces or , . _ -."
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
 for port in 80 443; do
   ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$port$" && die "TCP port $port is already in use."
