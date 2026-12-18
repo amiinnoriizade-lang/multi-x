@@ -51,8 +51,8 @@ grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
 grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
 grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
 grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
-! grep -Fq 'user multi-x-openvpn' install.sh
-! grep -Fq 'group multix-openvpn' install.sh
+! grep -Fxq 'user multi-x-openvpn' install.sh
+! grep -Fxq 'group multix-openvpn' install.sh
 grep -Fq 'chown root:multix-openvpn "$OPENVPN_DIR/server.key"' install.sh
 grep -Fq 'chmod 0640 "$OPENVPN_DIR/server.key"' install.sh
 grep -Fq 'proto tcp4-server' install.sh
