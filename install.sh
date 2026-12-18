@@ -352,7 +352,8 @@ tls-version-min 1.2
 data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
 auth SHA256
 verify-client-cert none
-username-as-common-name
+# Keep the login username separate from the TLS Common Name: OpenVPN limits
+# username-as-common-name to 64 characters, while auth hooks support 127 bytes.
 duplicate-cn
 script-security 2
 auth-user-pass-verify /opt/multi-x/scripts/multix-openvpn-auth via-file
