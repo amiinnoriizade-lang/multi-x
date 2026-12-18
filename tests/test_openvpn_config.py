@@ -92,6 +92,7 @@ class OpenVPNConfigSmokeTests(unittest.TestCase):
             installer, re.DOTALL,
         )
         self.assertIsNotNone(match, "server.conf heredoc not found in installer")
+        self.assertNotIn("username-as-common-name", match.group(1))
         config = match.group(1).replace("$OPENVPN_DIR", str(self.config_dir))
         config = config.replace("/opt/multi-x/scripts", str(self.scripts_dir))
         config = config.replace("/var/lib/multi-x-openvpn", str(self.work))
