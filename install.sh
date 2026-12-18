@@ -7,6 +7,8 @@ touch "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 trap 'rc=$?; echo "[ERROR] line $LINENO, exit $rc. Log: $LOG"; exit "$rc"' ERR
 die(){ echo "[FATAL] $*" >&2; exit 1; }
+INSTALL_REF="${MULTIX_INSTALL_REF:-main}"
+[[ "$INSTALL_REF" =~ ^[A-Za-z0-9._/-]+$ && "$INSTALL_REF" != -* && "$INSTALL_REF" != *..* ]] || die "Invalid MULTIX_INSTALL_REF."
 check_l2tp_subnet_is_free(){
   python3 - <<'PY'
 import ipaddress
@@ -191,7 +193,7 @@ APP_DIR=/opt/multi-x
 # Use a normal software-tree umask while cloning and building the venv; restore
 # the restrictive umask before creating credentials and private configuration.
 umask 022
-git clone --depth 1 https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
+git clone --depth 1 --single-branch --branch "$INSTALL_REF" https://github.com/amiinnoriizade-lang/multi-x.git "$APP_DIR"
 chmod 0755 "$APP_DIR"
 cd "$APP_DIR"
 getent group multix >/dev/null 2>&1 || groupadd --system multix
