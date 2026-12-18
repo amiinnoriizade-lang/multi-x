@@ -9,6 +9,7 @@ warn(){ printf '[WARN] %s\n' "$*"; warnings=$((warnings+1)); }
 service(){ systemctl is-active --quiet "$1" && pass "service $1 is active" || fail "service $1 is not active"; }
 file(){ [[ -s "$1" ]] && pass "file $1 exists" || fail "file $1 is missing or empty"; }
 port(){ ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$1$" && pass "UDP/$1 is listening" || fail "UDP/$1 is not listening"; }
+tcp_port(){ ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]$1$" && pass "TCP/$1 is listening" || fail "TCP/$1 is not listening"; }
 
 echo "MULTI-X VPN diagnostic (does not reveal credentials)"
 for svc in strongswan-starter xl2tpd multi-x-engine multi-x-accounting multi-x-openvpn multi-x-openvpn-accounting; do service "$svc"; done
@@ -83,7 +84,8 @@ if [[ "$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 0)" == "1" ]]; then
 else
   fail "IPv4 forwarding is disabled"
 fi
-for p in 500 4500 1701 1194; do port "$p"; done
+for p in 500 4500 1701; do port "$p"; done
+tcp_port 1194
 
 WAN_IF=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
 if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
@@ -92,7 +94,7 @@ if [[ -n "$WAN_IF" ]] && command -v iptables >/dev/null 2>&1; then
   iptables -C INPUT -p udp --dport 1701 -m policy --dir in --pol ipsec -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "IPsec-protected L2TP firewall rule exists" || fail "IPsec-protected L2TP firewall rule is missing"
   iptables -C FORWARD -i ppp+ -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "PPP outbound forwarding rule exists" || fail "PPP outbound forwarding rule is missing"
   iptables -t nat -C POSTROUTING -s 192.168.42.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "L2TP NAT rule exists" || fail "L2TP NAT rule is missing"
-  iptables -C INPUT -p udp --dport 1194 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN UDP/1194 firewall rule exists" || fail "OpenVPN UDP/1194 firewall rule is missing"
+  iptables -C INPUT -p tcp --dport 1194 -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN TCP/1194 firewall rule exists" || fail "OpenVPN TCP/1194 firewall rule is missing"
   iptables -C FORWARD -i tun0 -o "$WAN_IF" -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN outbound forwarding rule exists" || fail "OpenVPN outbound forwarding rule is missing"
   iptables -C FORWARD -i "$WAN_IF" -o tun0 -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment MULTI-X -j ACCEPT 2>/dev/null && pass "OpenVPN return forwarding rule exists" || fail "OpenVPN return forwarding rule is missing"
   iptables -t nat -C POSTROUTING -s 10.8.0.0/24 -o "$WAN_IF" -m comment --comment MULTI-X -j MASQUERADE 2>/dev/null && pass "OpenVPN NAT rule exists" || fail "OpenVPN NAT rule is missing"
