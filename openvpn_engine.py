@@ -344,7 +344,7 @@ def disconnect_user(management_socket, username, db_path):
                 sock.connect(management_socket)
                 if not sock.recv(4096):
                     continue
-                sock.sendall(f"kill {address}:{port}\\n".encode("ascii"))
+                sock.sendall(f"kill {address}:{port}\n".encode("ascii"))
                 response = ""
                 while len(response) < 16384:
                     chunk = sock.recv(4096)
