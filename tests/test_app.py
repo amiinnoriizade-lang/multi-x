@@ -96,6 +96,12 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(getattr(caught.exception, "status_code", None), 429)
 
     def test_dashboard_aggregates_l2tp_and_openvpn_accounts_and_traffic(self):
+        with app.db() as conn:
+            conn.execute("DELETE FROM vpn_sessions")
+            conn.execute("DELETE FROM vpn_accounts")
+        with openvpn_engine.connect(app.OPENVPN_DB_PATH) as conn:
+            conn.execute("DELETE FROM openvpn_sessions")
+            conn.execute("DELETE FROM openvpn_accounts")
         l2tp_engine.create_account(
             app.DB_PATH, os.environ["MULTIX_CHAP_SECRETS"], app.SECRET,
             "dashboard-l2tp", None, None, "l2tp-password"
