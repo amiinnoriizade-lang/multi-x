@@ -319,13 +319,68 @@ nav{display:flex;flex-direction:column;gap:8px}nav button{background:#211e18;col
 .logout{background:#29251d;color:#eee;border:1px solid var(--line)}.note{line-height:2;color:#c9c1b2}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row .field{margin:6px 0}section[hidden]{display:none!important}
 table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}
-@media(max-width:760px){.shell{grid-template-columns:1fr}nav{display:grid;grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}}
+
+/* MULTI-X visual refresh: responsive control center */
+:root{--bg:#08090b;--panel:#111317;--gold:#e4bd62;--muted:#a6a8ad;--line:#302a20;--surface:#17191e;--green:#4bd6a0;--red:#ff7777}
+body{background:radial-gradient(ellipse at 92% 0%,#332512 0,transparent 30%),radial-gradient(ellipse at 8% 38%,#14202a 0,transparent 34%),#08090b}
+main{max-width:1480px;padding:30px 26px}
+.brand{font-size:32px;letter-spacing:3px;text-shadow:0 0 24px #d8b45a40}
+.sub{font-size:13px;margin:7px 0 30px}
+.panel{background:linear-gradient(145deg,#17191d 0%,#101114 75%);border:1px solid #383126;border-radius:20px;padding:25px;box-shadow:0 18px 55px #0007}
+.shell{grid-template-columns:250px minmax(0,1fr);gap:22px;align-items:start}
+nav{position:sticky;top:18px;padding:12px;background:#101114;border:1px solid #292720;border-radius:18px}
+nav button{min-height:48px;padding:12px 15px;border-radius:12px;background:linear-gradient(110deg,#1b1b1c,#151619);font-size:13px;transition:border-color .18s,background .18s,transform .18s}
+nav button:hover{border-color:#9c7a3d;transform:translateX(-2px)}
+nav button.active{background:linear-gradient(110deg,#302615,#1b1915);border-color:var(--gold);box-shadow:inset -3px 0 var(--gold);color:#f3d88f}
+.content{min-width:0}
+.top{padding:18px 22px;margin-bottom:20px;border:1px solid #332b20;border-radius:18px;background:linear-gradient(110deg,#171511,#111317 65%);min-height:92px}
+.top h2{margin:0 0 8px;font-size:23px}
+.tag{background:#211b10;border-color:#735b2d;padding:8px 13px}
+.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:20px 0}
+.metric{min-height:112px;border-radius:16px;padding:20px;background:linear-gradient(145deg,#191a1d,#101114);border-color:#34302a;position:relative;overflow:hidden}
+.metric:after{content:"";position:absolute;inset:auto -25px -48px auto;width:110px;height:110px;border:1px solid #d8b45a20;border-radius:50%;box-shadow:0 0 0 14px #d8b45a08,0 0 0 28px #d8b45a05}
+.metric b{font-size:25px;letter-spacing:.3px}
+h3{font-size:19px;margin:0 0 20px;color:#f5e7c4}
+h4{color:#e6c77e}
+.field{background:#0b0c0f;border-color:#39352e;border-radius:12px;min-height:47px}
+.field:focus{outline:1px solid var(--gold);border-color:var(--gold)}
+button{border-radius:11px;transition:filter .18s,transform .18s}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+table{display:block;max-width:100%;overflow-x:auto;white-space:nowrap;border:1px solid #302c25;border-radius:13px}
+td,th{padding:13px 15px}
+th{color:#e5c779;background:#1a1916}
+td{background:#121316}
+.note{font-size:13px}
+.login{margin:10vh auto;padding:32px}
+.logout{background:#29251d}
+@media(max-width:1100px){
+ main{padding:22px 18px}
+ .shell{grid-template-columns:minmax(0,1fr)}
+ nav{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+ nav button{text-align:center;padding:11px 8px;min-width:0}
+ .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:640px){
+ main{padding:16px 12px}
+ .brand{font-size:27px}
+ .panel{padding:17px;border-radius:16px}
+ .top{padding:15px;gap:10px}
+ .top h2{font-size:20px}
+ nav{grid-template-columns:repeat(2,minmax(0,1fr));padding:9px}
+ nav button{font-size:12px;min-height:44px}
+ .grid{grid-template-columns:1fr;gap:10px}
+ .metric{min-height:84px;padding:15px}
+ .metric b{font-size:22px}
+ .row{grid-template-columns:1fr}
+ td,th{padding:10px;font-size:12px}
+}
+
 </style></head><body><main><div class="brand">MULTI-X</div><div class="sub">سامانه مستقل مدیریت سرویس VPN</div>
 <section id="login" class="panel login"><h2>ورود مدیر</h2><form id="form"><input class="field" name="username" autocomplete="username" placeholder="نام کاربری" required><input class="field" name="password" type="password" autocomplete="current-password" placeholder="رمز عبور" required><button style="width:100%">ورود امن</button></form><div id="error" class="err"></div></section>
-<section id="app" hidden><div class="top"><div><h2>پنل مدیریت</h2><small id="welcome" class="muted"></small></div><span class="tag">مرحله ۱ · پنل مدیریت</span><button class="logout" id="logout">خروج</button></div>
+<section id="app" hidden><div class="top"><div><h2>پنل مدیریت</h2><small id="welcome" class="muted"></small></div><span class="tag">مرکز کنترل MULTI-X</span><button class="logout" id="logout">خروج</button></div>
 <div class="shell"><nav><button data-page="overview" class="active">نمای کلی</button><button data-page="accounts">اکانت‌های L2TP</button><button data-page="openvpn">اکانت‌های OpenVPN</button><button data-page="sales">فروش و سفارش‌ها</button><button data-page="wireguard">تانل بین‌سروری</button><button data-page="settings">تنظیمات پنل</button><button data-page="audit">گزارش فعالیت</button><button data-page="security">امنیت حساب</button></nav>
 <div class="content">
-<section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b id="metric-accounts">۰</b></div><div class="metric">نشست‌های آنلاین<b id="metric-online">۰</b></div><div class="metric">مصرف ثبت‌شده<b id="metric-traffic">۰ B</b></div></div><p class="note">هسته ورود مدیر، نشست امضاشده، محدودسازی تلاش ورود، تنظیمات و گزارش فعالیت آماده‌سازی شده‌اند. آمار VPN تا اتصال موتور واقعی نمایش داده نمی‌شود.</p></section>
+<section id="page-overview" class="panel"><h3>داشبورد</h3><div class="grid"><div class="metric">کل اکانت‌ها<b id="metric-accounts">۰</b></div><div class="metric">نشست‌های آنلاین<b id="metric-online">۰</b></div><div class="metric">مصرف ثبت‌شده<b id="metric-traffic">۰ B</b></div></div><p class="note">نمای کلی سرویس‌ها و حساب‌ها. آمار این بخش از اطلاعات ثبت‌شده در سامانه محاسبه می‌شود؛ وضعیت اتصال واقعی فقط پس از دریافت داده از موتور VPN نمایش داده خواهد شد.</p></section>
 <section id="page-accounts" class="panel" hidden><h3>مدیریت اکانت‌های L2TP</h3><p class="note">ساخت و مدیریت حساب‌های CHAP. رمز فقط هنگام ساخت یا فعال‌سازی مجدد نمایش داده می‌شود. محدودیت فنی موتور استاندارد L2TP/pppd: نام کاربری حداکثر ۲۵۵ بایت و رمز MS-CHAPv2 حداکثر ۲۵۶ بایت UTF-8 است؛ ورودی بلندتر پیش از ذخیره رد می‌شود تا رمز بی‌صدا کوتاه نشود.</p><form id="account-form"><div class="row"><input class="field" name="username" placeholder="نام کاربری" required><input class="field" name="password" type="password" placeholder="رمز دلخواه (خالی = تولید خودکار)"><input class="field" name="expiry_days" type="number" min="1" max="3650" placeholder="اعتبار به روز (خالی = بدون تاریخ)" ></div><input class="field" name="quota_gb" type="number" min="0.01" step="0.01" placeholder="حجم به GB (خالی = نامحدود)"><button>ساخت اکانت</button></form><div id="account-result" class="note"></div><div id="accounts-list" class="muted">برای مشاهده فهرست، این بخش را باز کنید.</div></section>
 <section id="page-openvpn" class="panel" hidden><h3>مدیریت اکانت‌های OpenVPN</h3><p class="note">برای هر کاربر نام کاربری و رمز مستقل ساخته می‌شود. محدودیت Common Name شصت‌وچهار کاراکتری حذف شده است؛ OpenVPN استاندارد برای هر فیلد ورود سقف ۱۲۷ بایت دارد. تعداد اتصال هم‌زمان، حجم و تاریخ انقضا نیز جداگانه اعمال می‌شوند. فایل تنظیمات کلاینت را دانلود و همراه نام کاربری و رمز به کاربر تحویل دهید.</p><p><a href="/api/openvpn/client-profile" style="color:var(--gold);font-weight:700">دانلود فایل تنظیمات OpenVPN (.ovpn)</a></p><form id="openvpn-account-form"><div class="row"><input class="field" name="username" maxlength="127" pattern="[A-Za-z0-9_.@-]{1,127}" placeholder="نام کاربری" required><input class="field" name="password" type="password" maxlength="127" placeholder="رمز دلخواه (خالی = تولید خودکار)"><input class="field" name="expiry_days" type="number" min="1" max="3650" placeholder="اعتبار به روز (خالی = نامحدود)"></div><div class="row"><input class="field" name="quota_gb" type="number" min="0.01" step="0.01" placeholder="حجم GB (خالی = نامحدود)"><input class="field" name="max_connections" type="number" min="1" max="128" value="1" placeholder="حداکثر اتصال هم‌زمان"></div><button>ساخت حساب OpenVPN</button></form><div id="openvpn-account-result" class="note"></div><div id="openvpn-accounts-list" class="muted">برای مشاهده فهرست، این بخش را باز کنید.</div></section>
 <section id="page-sales" class="panel" hidden><h3>فروش و سفارش‌ها</h3><div class="row"><div><h4>تعریف بسته</h4><form id="plan-form"><input class="field" name="name" placeholder="نام بسته" required><input class="field" name="duration_days" type="number" min="1" max="3650" placeholder="مدت (روز)" required><input class="field" name="quota_gb" type="number" min="0.01" step="0.01" placeholder="حجم GB (خالی = نامحدود)"><input class="field" name="price_minor" type="number" min="0" placeholder="قیمت به واحد پول" required><input class="field" name="currency" value="IRR" maxlength="3"><button>ثبت بسته</button></form></div><div><h4>ثبت مشتری</h4><form id="customer-form"><input class="field" name="display_name" placeholder="نام مشتری" required><input class="field" name="telegram_id" placeholder="شناسه عددی تلگرام (اختیاری)"><input class="field" name="telegram_username" placeholder="نام کاربری تلگرام (اختیاری)"><button>ثبت مشتری</button></form></div></div><h4>مدیریت بسته‌ها</h4><div id="plans-list" class="muted"></div><div class="row"><div><h4>ثبت سفارش دستی</h4><form id="order-form"><select class="field" name="customer_id" id="sales-customer" required></select><select class="field" name="plan_id" id="sales-plan" required></select><select class="field" name="renew_username" id="sales-renew-account"><option value="">ساخت سرویس جدید</option></select><select class="field" name="payment_method"><option value="card_transfer">کارت‌به‌کارت</option><option value="gateway">درگاه آنلاین زرین‌پال</option></select><button>ایجاد سفارش</button></form></div><div><h4>ارسال رسید برای سفارش</h4><form id="receipt-form"><input class="field" name="order_id" type="number" min="1" placeholder="شماره سفارش" required><input class="field" name="receipt" type="file" accept="image/jpeg,image/png,image/webp" required><button>ثبت رسید</button></form></div></div><div id="sales-message" class="note"></div><h4>وضعیت سرویس مشتری</h4><button type="button" id="customer-status-load">نمایش وضعیت مشتری انتخاب‌شده</button><div id="customer-status" class="muted"></div><h4>گزارش فروش و دریافتی‌ها</h4><div id="sales-summary" class="metrics"></div><h4>سفارش‌ها</h4><div id="orders-list" class="muted">در حال بارگذاری…</div></section>
