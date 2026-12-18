@@ -83,7 +83,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
 
-    def test_management_disconnect_uses_common_name_command(self):
+    def test_management_disconnect_uses_remote_endpoint_command(self):
         import socket
         import threading
         path = str(Path(self.tmp.name) / "management.sock")
