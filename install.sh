@@ -120,9 +120,10 @@ fi
 check_l2tp_subnet_is_free
 check_firewall_is_clean
 ip link show tun0 >/dev/null 2>&1 && die "tun0 already exists; refusing to overwrite an existing OpenVPN tunnel."
-for port in 500 4500 1701 1194; do
+for port in 500 4500 1701; do
   ss -H -lun 2>/dev/null | awk '{print $5}' | grep -Eq "[:.]$port$" && die "UDP port $port is already in use."
 done
+ss -H -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]1194$" && die "TCP port 1194 is already in use."
 
 echo "MULTI-X clean-server installer"
 read -r -p "Panel domain (DNS A record must point to this VPS): " DOMAIN <&3
@@ -337,7 +338,7 @@ chmod 0750 "$OPENVPN_DIR"
 chmod 0640 "$OPENVPN_DIR/ca.crt" "$OPENVPN_DIR/server.crt" "$OPENVPN_DIR/ta.key"
 cat > "$OPENVPN_DIR/server.conf" <<EOF
 port 1194
-proto udp4
+proto tcp-server
 dev tun0
 topology subnet
 server 10.8.0.0 255.255.255.0
@@ -371,7 +372,6 @@ management /run/multi-x-openvpn/mgmt.sock unix
 push "redirect-gateway def1"
 push "dhcp-option DNS 1.1.1.1"
 push "dhcp-option DNS 8.8.8.8"
-explicit-exit-notify 1
 verb 3
 EOF
 chown root:multix-openvpn "$OPENVPN_DIR/server.conf"
@@ -382,7 +382,7 @@ chmod 0750 scripts/multix-openvpn-auth scripts/multix-openvpn-connect scripts/mu
   cat <<EOF
 client
 dev tun
-proto udp4
+proto tcp-client
 remote $DOMAIN 1194
 resolv-retry infinite
 nobind
@@ -413,7 +413,7 @@ sysctl --system
 for rule in \
   "-p udp --dport 500 -m comment --comment MULTI-X -j ACCEPT" \
   "-p udp --dport 4500 -m comment --comment MULTI-X -j ACCEPT" \
-  "-p udp --dport 1194 -m comment --comment MULTI-X -j ACCEPT" \
+  "-p tcp --dport 1194 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 80 -m comment --comment MULTI-X -j ACCEPT" \
   "-p tcp --dport 443 -m comment --comment MULTI-X -j ACCEPT"; do
   # shellcheck disable=SC2086
