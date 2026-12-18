@@ -195,7 +195,9 @@ cd "$APP_DIR"
 getent group multix >/dev/null 2>&1 || groupadd --system multix
 id multix >/dev/null 2>&1 || useradd --system --gid multix --no-create-home --shell /usr/sbin/nologin multix
 getent group multix-openvpn >/dev/null 2>&1 || groupadd --system multix-openvpn
+getent group multix-openvpn-key >/dev/null 2>&1 || groupadd --system multix-openvpn-key
 id multi-x-openvpn >/dev/null 2>&1 || useradd --system --gid multix-openvpn --no-create-home --shell /usr/sbin/nologin multi-x-openvpn
+usermod -a -G multix-openvpn-key multi-x-openvpn
 usermod -a -G multix-openvpn multix
 install -d -o root -g multix -m 2770 /var/lib/multi-x
 install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn
@@ -331,7 +333,7 @@ openssl x509 -req -in "$OPENVPN_DIR/server.csr" -CA "$OPENVPN_DIR/ca.crt" \
   -days 3650 -sha256 -extfile "$OPENVPN_DIR/server.ext"
 chown root:root "$OPENVPN_DIR/ca.key"
 chmod 0600 "$OPENVPN_DIR/ca.key"
-chown root:multix-openvpn "$OPENVPN_DIR/server.key"
+chown root:multix-openvpn-key "$OPENVPN_DIR/server.key"
 chmod 0640 "$OPENVPN_DIR/server.key"
 rm -f "$OPENVPN_DIR/server.csr" "$OPENVPN_DIR/server.ext" "$OPENVPN_DIR/ca.srl"
 openvpn --genkey secret "$OPENVPN_DIR/ta.key"
