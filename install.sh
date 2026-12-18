@@ -463,6 +463,32 @@ systemctl enable --now multi-x-engine multi-x-accounting multi-x-web nginx multi
 systemctl enable --now multi-x-openvpn
 systemctl enable --now multi-x-openvpn-accounting
 if [[ -n "$BOT_TOKEN" ]]; then systemctl enable --now multi-x-bot; fi
+
+# Do not declare installation successful merely because systemd accepted the
+# unit start request. Wait for the ASGI app behind nginx and fail with useful
+# diagnostics instead of leaving the operator with a silent 502 page.
+WEB_READY=0
+for attempt in {1..30}; do
+  if curl --silent --show-error --fail --max-time 3 \
+      -H "Host: $DOMAIN" http://127.0.0.1:8765/ >/dev/null 2>&1; then
+    WEB_READY=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$WEB_READY" != 1 ]]; then
+  echo "[ERROR] MULTI-X web application did not become ready on 127.0.0.1:8765."
+  echo "===== multi-x-web status ====="
+  systemctl --no-pager --full status multi-x-web || true
+  echo "===== multi-x-web journal ====="
+  journalctl -u multi-x-web -n 100 --no-pager || true
+  echo "===== multi-x-engine status ====="
+  systemctl --no-pager --full status multi-x-engine || true
+  echo "===== multi-x-engine journal ====="
+  journalctl -u multi-x-engine -n 60 --no-pager || true
+  die "Web health check failed; SSL setup was not attempted."
+fi
+
 certbot --nginx --non-interactive --agree-tos --redirect -m "$EMAIL" -d "$DOMAIN"
 systemctl reload nginx
 
