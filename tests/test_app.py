@@ -165,6 +165,7 @@ class PanelTests(unittest.TestCase):
             "username": "v" * 128, "password": "p" * 128
         })
         self.assertEqual(rejected.status_code, 422, rejected.text)
+
     def test_openvpn_profile_download_is_admin_only(self):
         profile = Path(_TMP.name) / "client.ovpn"
         profile.write_text("client\\nremote vpn.example 1194 udp\\n", encoding="utf-8")
