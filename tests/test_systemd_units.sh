@@ -34,6 +34,7 @@ grep -Fxq 'ExecStartPre=/usr/bin/rm -f /run/multi-x-openvpn/status.log /run/mult
 grep -Fxq 'ExecStart=/usr/sbin/openvpn --config /etc/multi-x/openvpn/server.conf' "$openvpn"
 grep -Fxq 'User=multi-x-openvpn' "$openvpn"
 grep -Fxq 'Group=multix-openvpn' "$openvpn"
+grep -Fxq 'SupplementaryGroups=multix-openvpn-key' "$openvpn"
 grep -Fxq 'UMask=0007' "$openvpn"
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn"
 grep -Fq 'MULTIX_OPENVPN_DB=/var/lib/multi-x-openvpn/openvpn.sqlite3' "$openvpn_accounting"
@@ -53,7 +54,9 @@ grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
 grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
 ! grep -Fxq 'user multi-x-openvpn' install.sh
 ! grep -Fxq 'group multix-openvpn' install.sh
-grep -Fq 'chown root:multix-openvpn "$OPENVPN_DIR/server.key"' install.sh
+grep -Fq 'getent group multix-openvpn-key' install.sh
+grep -Fq 'usermod -a -G multix-openvpn-key multi-x-openvpn' install.sh
+grep -Fq 'chown root:multix-openvpn-key "$OPENVPN_DIR/server.key"' install.sh
 grep -Fq 'chmod 0640 "$OPENVPN_DIR/server.key"' install.sh
 grep -Fq 'proto tcp4-server' install.sh
 grep -Fq 'proto tcp4-client' install.sh
