@@ -83,7 +83,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
 
-    def test_management_disconnect_uses_common_name_command(self):
+    def test_management_disconnect_uses_remote_endpoint_command(self):
         import socket
         import threading
         path = str(Path(self.tmp.name) / "management.sock")
@@ -97,14 +97,16 @@ class OpenVPNEngineTests(unittest.TestCase):
             with conn:
                 conn.sendall(b"OpenVPN Management Interface\n")
                 received.append(conn.recv(1024))
-                conn.sendall(b"SUCCESS: common name 'client1' killed\n")
+                conn.sendall(b"SUCCESS: 198.51.100.10:40001 found, 1 client(s) killed\n")
             server.close()
 
         thread = threading.Thread(target=serve)
         thread.start()
-        self.assertTrue(ov.disconnect_user(path, "client1"))
+        self.create()
+        ov.session_connect(self.db, "client1", "198.51.100.10", 40001)
+        self.assertTrue(ov.disconnect_user(path, "client1", self.db))
         thread.join(timeout=3)
-        self.assertEqual(received, [b"kill cn client1\n"])
+        self.assertEqual(received, [b"kill 198.51.100.10:40001\n"])
 
     def test_password_is_salted_and_authentication_checks_account_state(self):
         self.create()
@@ -174,7 +176,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         self.assertEqual(result["disabled_accounts"], ["client1"])
         self.assertEqual(result["disconnected_accounts"], ["client1"])
         self.assertFalse(ov.authenticate(self.db, "client1", "secret"))
-        kill.assert_called_once_with("/run/fake.sock", "client1")
+        kill.assert_called_once_with("/run/fake.sock", "client1", self.db)
         self.assertEqual(ov.list_accounts(self.db)[0]["used_bytes"], 300)
 
     def test_status_parser_skips_clients_without_valid_remote_address(self):
@@ -204,7 +206,7 @@ class OpenVPNEngineTests(unittest.TestCase):
         with patch.object(ov, "disconnect_user", return_value=True) as kill:
             result = ov.poll_accounting(self.db, str(self.status), "/run/fake.sock")
         self.assertEqual(result["disconnected_accounts"], ["client1"])
-        kill.assert_called_once_with("/run/fake.sock", "client1")
+        kill.assert_called_once_with("/run/fake.sock", "client1", self.db)
 
     def test_recovery_samples_final_status_and_closes_previous_sessions(self):
         self.create()
@@ -244,6 +246,16 @@ class OpenVPNEngineTests(unittest.TestCase):
             self.create()
         ov.session_down(self.db, "client1", "198.51.100.10", 40001)
         self.create()
+
+    def test_127_byte_credentials_are_supported_and_128_byte_values_rejected(self):
+        username = "u" * 127
+        password = "p" * 127
+        self.create(username=username, password=password)
+        self.assertTrue(ov.authenticate(self.db, username, password))
+        with self.assertRaises(ov.OpenVPNError):
+            self.create(username="v" * 128, password="secret")
+        with self.assertRaisesRegex(ov.OpenVPNError, "127 UTF-8 bytes"):
+            self.create(username="valid", password="p" * 128)
 
     def test_invalid_username_password_and_connection_limit_are_rejected(self):
         with self.assertRaises(ov.OpenVPNError):

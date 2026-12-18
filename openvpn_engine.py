@@ -10,7 +10,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,127}$")
 PBKDF2_ITERATIONS = 310_000
 SESSION_MISSING_GRACE = 15
 
@@ -68,8 +68,8 @@ def make_password():
 def _password_material(password, salt=None):
     if not isinstance(password, str) or not password or any(ch in password for ch in "\x00\r\n"):
         raise OpenVPNError("Password must be a non-empty single-line value")
-    if len(password.encode("utf-8")) > 1024:
-        raise OpenVPNError("OpenVPN password exceeds 1024 UTF-8 bytes")
+    if len(password.encode("utf-8")) > 127:
+        raise OpenVPNError("OpenVPN credentials must not exceed 127 UTF-8 bytes (OpenVPN credential buffer limit)")
     salt = salt or secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac(
         "sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ITERATIONS
@@ -79,7 +79,7 @@ def _password_material(password, salt=None):
 
 def _validate_username(username):
     if not USERNAME_RE.fullmatch(username or ""):
-        raise OpenVPNError("Username must be 1-64 characters: letters, digits, dot, underscore, @ or hyphen")
+        raise OpenVPNError("Username must be 1-127 ASCII characters: letters, digits, dot, underscore, @ or hyphen")
 
 
 def _normalize_remote_address(value):
@@ -307,29 +307,59 @@ def parse_status(status_path):
     return clients
 
 
-def disconnect_user(management_socket, username):
+def disconnect_user(management_socket, username, db_path):
+    """Disconnect active sessions by remote endpoint, not the 64-byte common name."""
     if not USERNAME_RE.fullmatch(username or ""):
         return False
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(3)
-            sock.connect(management_socket)
-            if not sock.recv(4096):
-                return False
-            sock.sendall(f"kill cn {username}\n".encode("ascii"))
-            response = ""
-            while len(response) < 16384:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                response += chunk.decode("utf-8", "replace")
-                if "SUCCESS" in response:
-                    return True
-                if "ERROR" in response:
-                    return False
-            return False
-    except OSError:
+        with connect(db_path) as c:
+            sessions = c.execute(
+                "SELECT remote_address FROM openvpn_sessions WHERE username=? AND ended_at IS NULL",
+                (username,),
+            ).fetchall()
+    except (OSError, sqlite3.Error):
         return False
+
+    disconnected = False
+    for session in sessions:
+        remote = str(session["remote_address"] or "")
+        try:
+            if remote.startswith("["):
+                host, separator, port_text = remote[1:].partition("]:")
+                if not separator:
+                    continue
+            else:
+                host, separator, port_text = remote.rpartition(":")
+                if not separator:
+                    continue
+            address = ipaddress.ip_address(host)
+            port = int(port_text)
+            if address.version != 4 or not 1 <= port <= 65535:
+                continue
+        except (ValueError, TypeError):
+            continue
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.settimeout(3)
+                sock.connect(management_socket)
+                if not sock.recv(4096):
+                    continue
+                sock.sendall(f"kill {address}:{port}\n".encode("ascii"))
+                response = ""
+                while len(response) < 16384:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk.decode("utf-8", "replace")
+                    if "SUCCESS" in response:
+                        disconnected = True
+                        break
+                    if "ERROR" in response:
+                        break
+        except OSError:
+            continue
+    return disconnected
+
 
 def poll_accounting(db_path, status_path, management_socket, now=None):
     now = int(time.time()) if now is None else int(now)
@@ -396,7 +426,7 @@ def poll_accounting(db_path, status_path, management_socket, now=None):
     disconnect = sorted(set(disabled + [row["username"] for row in blocked]))
     disconnected = []
     for username in disconnect:
-        if disconnect_user(management_socket, username):
+        if disconnect_user(management_socket, username, db_path):
             disconnected.append(username)
     return {"status_available": status_available, "counter_updates": updates,
             "disabled_accounts": disabled, "disconnected_accounts": disconnected}
