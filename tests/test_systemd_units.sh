@@ -58,6 +58,9 @@ grep -Fq 'getent group multix-openvpn-key' install.sh
 grep -Fq 'usermod -a -G multix-openvpn-key multi-x-openvpn' install.sh
 grep -Fq 'chown root:multix-openvpn-key "$OPENVPN_DIR/server.key"' install.sh
 grep -Fq 'chmod 0640 "$OPENVPN_DIR/server.key"' install.sh
+key_group_line=$(grep -nF 'chown root:multix-openvpn-key "$OPENVPN_DIR/server.key"' install.sh | tail -n1 | cut -d: -f1)
+bulk_group_line=$(grep -nF 'chown root:multix-openvpn "$OPENVPN_DIR" "$OPENVPN_DIR"/*' install.sh | cut -d: -f1)
+[[ "$key_group_line" -gt "$bulk_group_line" ]]
 grep -Fq 'proto tcp4-server' install.sh
 grep -Fq 'proto tcp4-client' install.sh
 grep -Fq '"-p tcp --dport 1194 -m comment --comment MULTI-X -j ACCEPT"' install.sh
