@@ -150,6 +150,7 @@ fi
 read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
 read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
+[[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
 read -r -p "Server location label (optional, e.g. Amsterdam, NL): " SERVER_LOCATION <&3
 SERVER_LOCATION_RE='^[A-Za-z0-9 ,._-]{0,120}$'
 [[ "$SERVER_LOCATION" =~ $SERVER_LOCATION_RE ]] || die "Server location must use simple letters, numbers, spaces or , . _ -."
