@@ -148,6 +148,8 @@ fi
 read -r -p "Let's Encrypt email: " EMAIL <&3
 [[ "$EMAIL" == *@*.* ]] || die "A valid email is required."
 read -r -p "Panel administrator username [admin]: " ADMIN_USER <&3
+read -r -p "Server location label (optional, e.g. Amsterdam, NL): " SERVER_LOCATION <&3
+[[ "$SERVER_LOCATION" =~ ^[A-Za-z0-9 ,._-]{0,120}$ ]] || die "Server location must use simple letters, numbers, spaces or , . _ -."
 [[ -n "$ADMIN_USER" ]] || ADMIN_USER=admin
 [[ "$ADMIN_USER" =~ ^[A-Za-z0-9_.-]{2,48}$ ]] || die "Invalid administrator username."
 for port in 80 443; do
@@ -233,6 +235,7 @@ MULTIX_CHAP_SECRETS=/etc/ppp/chap-secrets
 MULTIX_ONLINE_DIR=/run/l2tp-online
 MULTIX_RECEIPTS_DIR=/var/lib/multi-x/receipts
 MULTIX_PUBLIC_URL=https://$DOMAIN
+MULTIX_SERVER_LOCATION="$SERVER_LOCATION"
 MULTIX_ZARINPAL_MERCHANT_ID=$ZARINPAL_MERCHANT_ID
 MULTIX_ZARINPAL_SANDBOX=$ZARINPAL_SANDBOX
 MULTIX_TELEGRAM_BOT_TOKEN=$BOT_TOKEN
