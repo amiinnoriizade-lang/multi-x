@@ -49,6 +49,10 @@ grep -Eq '^After=.*multi-x-openvpn.service' "$openvpn_accounting"
 grep -Fxq 'Requires=multi-x-openvpn.service multi-x-engine.service' "$openvpn_accounting"
 grep -Fq 'openvpn_engine.py poll' "$openvpn_accounting"
 grep -Fxq 'd /run/multi-x-openvpn 0700 multi-x-openvpn multix-openvpn - -' "$tmpfiles"
+grep -Fq 'proto tcp-server' install.sh
+grep -Fq 'proto tcp-client' install.sh
+grep -Fq '"-p tcp --dport 1194 -m comment --comment MULTI-X -j ACCEPT"' install.sh
+! grep -Fq '"-p udp --dport 1194' install.sh
 grep -Fq 'user multi-x-openvpn' install.sh
 grep -Fq 'group multix-openvpn' install.sh
 grep -Fq 'install -d -o root -g multix-openvpn -m 2770 /var/lib/multi-x-openvpn' install.sh
