@@ -153,6 +153,18 @@ class PanelTests(unittest.TestCase):
             headers=self.headers())
         self.assertEqual(deleted.status_code, 200, deleted.text)
 
+    def test_openvpn_api_accepts_127_byte_credentials_and_rejects_128(self):
+        username = "u" * 127
+        password = "p" * 127
+        created = self.client.post("/api/openvpn/accounts", headers=self.headers(), json={
+            "username": username, "password": password
+        })
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertEqual(created.json()["credentials"]["username"], username)
+        rejected = self.client.post("/api/openvpn/accounts", headers=self.headers(), json={
+            "username": "v" * 128, "password": "p" * 128
+        })
+        self.assertEqual(rejected.status_code, 422, rejected.text)
     def test_openvpn_profile_download_is_admin_only(self):
         profile = Path(_TMP.name) / "client.ovpn"
         profile.write_text("client\\nremote vpn.example 1194 udp\\n", encoding="utf-8")
