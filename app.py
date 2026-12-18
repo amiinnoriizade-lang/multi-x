@@ -247,12 +247,19 @@ def dashboard(request: Request):
     username = current_admin(request)
     with db() as conn:
         events = conn.execute("SELECT action,details,created_at FROM audit_events ORDER BY id DESC LIMIT 8").fetchall()
-        total = conn.execute("SELECT COUNT(*) AS n FROM vpn_accounts").fetchone()["n"]
-        used = conn.execute("SELECT COALESCE(SUM(used_bytes),0) AS n FROM vpn_accounts").fetchone()["n"]
-    _, online_dir = l2tp_paths()
-    online = l2tp_engine.online_accounts(online_dir)
-    return {"product": "MULTI-X", "stage": "l2tp-accounting-foundation", "username": username,
-            "accounts_total": total, "online_sessions": len(online), "traffic_bytes": used,
+        l2tp_total = conn.execute("SELECT COUNT(*) AS n FROM vpn_accounts").fetchone()["n"]
+        l2tp_used = conn.execute("SELECT COALESCE(SUM(used_bytes),0) AS n FROM vpn_accounts").fetchone()["n"]
+    with openvpn_engine.connect(OPENVPN_DB_PATH) as conn:
+        openvpn_total = conn.execute("SELECT COUNT(*) AS n FROM openvpn_accounts").fetchone()["n"]
+        openvpn_used = conn.execute("SELECT COALESCE(SUM(used_bytes),0) AS n FROM openvpn_accounts").fetchone()["n"]
+        openvpn_online = conn.execute(
+            "SELECT COUNT(DISTINCT username) AS n FROM openvpn_sessions WHERE ended_at IS NULL"
+        ).fetchone()["n"]
+    online = len(l2tp_engine.active_sessions(DB_PATH)) + int(openvpn_online)
+    return {"product": "MULTI-X", "stage": "l2tp-openvpn-accounting", "username": username,
+            "accounts_total": int(l2tp_total) + int(openvpn_total),
+            "online_sessions": online,
+            "traffic_bytes": int(l2tp_used) + int(openvpn_used),
             "recent_events": [dict(x) for x in events]}
 
 
