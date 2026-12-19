@@ -304,22 +304,32 @@ def get_audit(request: Request, limit: int = 50):
 PAGE = r"""<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MULTI-X</title><style>
-:root{color-scheme:dark;--bg:#090909;--panel:#151515;--gold:#d8b45a;--muted:#a9a39a;--line:#393126}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#302414 0,transparent 38%),var(--bg);color:#f5f0e5;font-family:Tahoma,Arial,sans-serif;min-height:100vh}
-main{max-width:1220px;margin:auto;padding:28px 18px}.brand{color:var(--gold);font-size:30px;font-weight:800;letter-spacing:2px}.sub{color:var(--muted);margin:8px 0 25px}
-.panel{background:linear-gradient(145deg,#1b1a17,#111);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 18px 60px #0008}
-.login{max-width:430px;margin:9vh auto}.field{display:block;width:100%;margin:12px 0;padding:13px;border:1px solid #55472e;border-radius:10px;background:#0d0d0d;color:#fff;font-size:15px}
-button{border:0;border-radius:10px;background:linear-gradient(100deg,#a77b27,var(--gold));color:#17120a;padding:12px 18px;font-weight:800;cursor:pointer}
-.err{color:#ff8585;min-height:24px}.muted{color:var(--muted)}.shell{display:grid;grid-template-columns:230px 1fr;gap:18px}
-nav{display:flex;flex-direction:column;gap:8px}nav button{background:#211e18;color:#eee;border:1px solid var(--line);text-align:right}nav button.active{border-color:var(--gold);color:var(--gold)}
+:root{color-scheme:dark;--bg:#070910;--panel:#111827;--gold:#ffd166;--muted:#b7c2d5;--line:#28354b;--red:#ff426d;--pink:#ff62c0;--cyan:#31e6e2;--purple:#a78bfa;--green:#55e6a5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 5%,#35204c 0,transparent 30%),radial-gradient(ellipse at 90% 12%,#073c48 0,transparent 27%),linear-gradient(145deg,#070910,#0b1020 55%,#090b13);color:#f5f7ff;font-family:Tahoma,Arial,sans-serif;min-height:100vh}
+main{max-width:1440px;margin:auto;padding:28px 20px}.brand{color:#fff;font-size:32px;font-weight:900;letter-spacing:3px;text-shadow:0 0 12px #31e6e2,0 0 28px #a78bfa}.sub{color:#aebbd0;margin:8px 0 25px}
+.panel{background:linear-gradient(145deg,#172238ee,#0d1422f5);border:1px solid #35445e;border-radius:22px;padding:24px;box-shadow:0 20px 55px #0009,inset 0 1px #ffffff12}
+.login{max-width:440px;margin:9vh auto;border-color:#ff62c0;box-shadow:0 24px 70px #000b,0 0 28px #ff62c044,inset 0 1px #ffffff22}.field{display:block;width:100%;margin:12px 0;padding:14px;border:1px solid #435574;border-radius:12px;background:#080e1a;color:#fff;font-size:15px;outline:none}.field:focus{border-color:var(--cyan);box-shadow:0 0 0 3px #31e6e222}
+button{border:1px solid #ffffff30;border-radius:13px;background:linear-gradient(145deg,#ffe08a,#d69b31);color:#17120a;padding:12px 18px;font-weight:900;cursor:pointer;box-shadow:0 6px 0 #80551c,0 12px 24px #0007;transition:transform .16s,filter .16s}button:hover{transform:translateY(-2px);filter:brightness(1.12)}button:active{transform:translateY(3px);box-shadow:0 2px 0 #80551c}
+.err{color:#ff8ca5;min-height:24px}.muted{color:var(--muted)}.shell{display:grid;grid-template-columns:245px minmax(0,1fr);gap:20px}
+nav{display:flex;flex-direction:column;gap:12px;padding:5px}
+nav button{position:relative;min-height:54px;text-align:right;color:#fff;border:1px solid #ffffff35;border-radius:14px;padding:14px 16px;background:linear-gradient(145deg,#25334b,#121a2a);box-shadow:0 6px 0 #080d17,0 12px 20px #0008,inset 0 1px #ffffff25;text-shadow:0 1px 3px #000}
+nav button:nth-child(1){background:linear-gradient(145deg,#ff647f,#a91f4b);box-shadow:0 6px 0 #64132e,0 12px 20px #0008}
+nav button:nth-child(2){background:linear-gradient(145deg,#ff8bd2,#a72c83);box-shadow:0 6px 0 #64144e,0 12px 20px #0008}
+nav button:nth-child(3){background:linear-gradient(145deg,#54f0e9,#087f91);box-shadow:0 6px 0 #07505b,0 12px 20px #0008}
+nav button:nth-child(4){background:linear-gradient(145deg,#b99aff,#6344b8);box-shadow:0 6px 0 #39266f,0 12px 20px #0008}
+nav button:nth-child(5){background:linear-gradient(145deg,#75e9a9,#19865b);box-shadow:0 6px 0 #10553a,0 12px 20px #0008}
+nav button:nth-child(6){background:linear-gradient(145deg,#ffd978,#a66a1e);box-shadow:0 6px 0 #68400f,0 12px 20px #0008}
+nav button:nth-child(7){background:linear-gradient(145deg,#8abaff,#315cae);box-shadow:0 6px 0 #1b376d,0 12px 20px #0008}
+nav button:nth-child(8){background:linear-gradient(145deg,#c1c9d8,#59677d);box-shadow:0 6px 0 #333e50,0 12px 20px #0008}
+nav button.active{outline:2px solid #fff;outline-offset:2px;filter:brightness(1.12)}
 .content{min-width:0}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin:16px 0}
-.metric{border:1px solid var(--line);border-radius:14px;padding:18px;background:#111}.metric b{display:block;color:var(--gold);font-size:20px;margin-top:12px}
-.tag{display:inline-block;border:1px solid #70582c;color:var(--gold);padding:6px 10px;border-radius:20px;font-size:12px}
-.logout{background:#29251d;color:#eee;border:1px solid var(--line)}.note{line-height:2;color:#c9c1b2}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;margin:18px 0}
+.metric{position:relative;overflow:hidden;border:1px solid #ffffff30;border-radius:18px;padding:22px;background:linear-gradient(145deg,#1d2b43,#101827);box-shadow:0 9px 0 #080d17,0 18px 30px #0008,inset 0 1px #ffffff20}.metric:before{content:"";position:absolute;inset:auto -25px -48px auto;width:130px;height:130px;border-radius:50%;background:#31e6e233;filter:blur(4px)}.metric:nth-child(2):before{background:#ff62c044}.metric:nth-child(3):before{background:#ffd16644}.metric b{position:relative;display:block;color:var(--cyan);font-size:25px;margin-top:14px;text-shadow:0 0 14px #31e6e277}.metric:nth-child(2) b{color:var(--pink);text-shadow:0 0 14px #ff62c077}.metric:nth-child(3) b{color:var(--gold);text-shadow:0 0 14px #ffd16677}
+.tag{display:inline-block;border:1px solid #31e6e288;color:#7df7ef;background:#31e6e912;padding:7px 12px;border-radius:20px;font-size:12px}
+.logout{background:linear-gradient(145deg,#ff7187,#b51e48);color:#fff;border:1px solid #ffffff55;box-shadow:0 5px 0 #71132c,0 10px 20px #0007}.note{line-height:2;color:#c5d0e1}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row .field{margin:6px 0}section[hidden]{display:none!important}
-table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:11px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}
-@media(max-width:760px){.shell{grid-template-columns:1fr}nav{display:grid;grid-template-columns:repeat(2,1fr)}.row{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;margin-top:12px}td,th{padding:12px;border-bottom:1px solid #33425a;text-align:right;font-size:13px}th{color:#7df7ef}
+@media(max-width:760px){main{padding:18px 12px}.shell{grid-template-columns:1fr}nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}nav button{font-size:12px;padding:12px 10px;min-height:52px}.row{grid-template-columns:1fr}.brand{font-size:27px}.panel{padding:18px}}
 </style></head><body><main><div class="brand">MULTI-X</div><div class="sub">سامانه مستقل مدیریت سرویس VPN</div>
 <section id="login" class="panel login"><h2>ورود مدیر</h2><form id="form"><input class="field" name="username" autocomplete="username" placeholder="نام کاربری" required><input class="field" name="password" type="password" autocomplete="current-password" placeholder="رمز عبور" required><button style="width:100%">ورود امن</button></form><div id="error" class="err"></div></section>
 <section id="app" hidden><div class="top"><div><h2>پنل مدیریت</h2><small id="welcome" class="muted"></small></div><span class="tag">مرحله ۱ · پنل مدیریت</span><button class="logout" id="logout">خروج</button></div>
